@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SettingsConfig, AppUser } from '../types';
 
 interface HeaderProps {
+  fiscalYear: number;
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   searchTerm: string;
@@ -18,6 +19,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  fiscalYear,
   sidebarOpen,
   setSidebarOpen,
   searchTerm,
@@ -102,7 +104,7 @@ export const Header: React.FC<HeaderProps> = ({
                     RDU Clinics <span className="font-extrabold text-emerald-600">Satun</span>
                   </span>
                   <span className="hidden shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 min-[390px]:inline-flex sm:text-[10px]">
-                    2569
+                    {fiscalYear}
                   </span>
                 </span>
                 <span className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[9px] font-medium text-slate-500 min-[390px]:text-[10px] lg:text-xs">

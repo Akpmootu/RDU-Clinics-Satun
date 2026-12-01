@@ -4,6 +4,7 @@ import { AssessmentStatus, Clinic, DistrictName } from '../types';
 import { SATUN_DISTRICTS } from '../data/initialData';
 
 interface ClinicEditorModalProps {
+  fiscalYear?: number;
   isOpen: boolean;
   mode: 'create' | 'edit';
   clinic: Clinic | null;
@@ -34,6 +35,7 @@ const fieldClass = 'mt-1 h-11 w-full rounded-xl border border-slate-200 bg-slate
 const labelClass = 'text-xs font-bold text-slate-600';
 
 export const ClinicEditorModal: React.FC<ClinicEditorModalProps> = ({
+  fiscalYear = 2569,
   isOpen,
   mode,
   clinic,
@@ -46,8 +48,8 @@ export const ClinicEditorModal: React.FC<ClinicEditorModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setForm(mode === 'edit' && clinic ? { ...EMPTY_FORM, ...clinic } : { ...EMPTY_FORM });
-  }, [clinic, isOpen, mode]);
+    setForm(mode === 'edit' && clinic ? { ...EMPTY_FORM, ...clinic } : { ...EMPTY_FORM, fiscalYear });
+  }, [clinic, fiscalYear, isOpen, mode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -194,8 +196,8 @@ export const ClinicEditorModal: React.FC<ClinicEditorModalProps> = ({
 
           <div className="grid gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label className={labelClass}>ปีงบประมาณ {mode === 'edit' && <span className="font-normal text-slate-400">(แก้ไขไม่ได้)</span>}</label>
-              <input aria-label="ปีงบประมาณ" className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`} type="number" min="2500" max="2700" value={form.fiscalYear || 2569} onChange={(e) => setValue('fiscalYear', Number(e.target.value))} disabled={mode === 'edit'} />
+              <label className={labelClass}>ปีงบประมาณ <span className="font-normal text-slate-500">(ตามปีที่เลือก)</span></label>
+              <input aria-label="ปีงบประมาณ" className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`} value={form.fiscalYear ?? fiscalYear} disabled />
             </div>
             <div>
               <label className={labelClass}>สถานะประเมิน</label>

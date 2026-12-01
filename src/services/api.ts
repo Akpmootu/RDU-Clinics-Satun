@@ -134,7 +134,7 @@ export function calculateSummaries(clinics: Clinic[]): ProvincialSummary {
   };
 }
 
-export async function fetchFromGoogleSheet(spreadsheetId: string) {
+export async function fetchFromGoogleSheet(spreadsheetId: string, fiscalYear?: number) {
   const cleanSpreadsheetId = spreadsheetId.trim();
   if (!cleanSpreadsheetId) {
     throw new Error('ยังไม่ได้ระบุ Google Spreadsheet ID');
@@ -144,6 +144,7 @@ export async function fetchFromGoogleSheet(spreadsheetId: string) {
     spreadsheetId: cleanSpreadsheetId,
     gid: PRESET_SHEET_GID,
   });
+  if (fiscalYear !== undefined) query.set('fiscalYear', String(fiscalYear));
   const response = await fetch(`/api/google-sheet?${query.toString()}`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -157,6 +158,15 @@ export async function fetchFromGoogleSheet(spreadsheetId: string) {
   }
 
   return json.data;
+}
+
+export async function createFiscalYearApi(fiscalYear: number): Promise<void> {
+  const response = await fetch('/api/fiscal-years', {
+    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fiscalYear }),
+  });
+  const data = await response.json();
+  if (!response.ok || data.status !== 'success') throw new Error(data.message || 'เพิ่มปีงบประมาณไม่สำเร็จ');
 }
 
 // --- Live Google Apps Script API Calls ---
@@ -237,8 +247,8 @@ export async function updateClinicApi(clinic: Clinic, expectedVersion = clinic.v
   return updated;
 }
 
-export async function deleteClinicApi(clinicId: string, expectedVersion?: string): Promise<void> {
-  await clinicMutationRequest(`/api/clinics/${encodeURIComponent(clinicId)}`, 'DELETE', { expectedVersion });
+export async function deleteClinicApi(clinicId: string, expectedVersion?: string, fiscalYear?: number): Promise<void> {
+  await clinicMutationRequest(`/api/clinics/${encodeURIComponent(clinicId)}`, 'DELETE', { expectedVersion, fiscalYear });
 }
 
 export async function updateClinicStatusApi(

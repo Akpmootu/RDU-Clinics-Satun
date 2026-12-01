@@ -105,3 +105,26 @@ test('join selects maximum assessment year when no period is active', () => {
   assert.equal(clinic.businessStatus, 'พักใช้');
   assert.match(clinic.version || '', /^legacy_[a-f0-9]{24}$/);
 });
+
+test('opening an empty fiscal year does not copy the previous result', () => {
+  const registry = parseClinicRegistryRows([['clinicId', 'district', 'name'], ['STN-เมือง-2', 'เมือง', 'คลินิกตัวอย่าง']]);
+  const assessments = parseAssessmentRows([
+    ['id', 'clinicId', 'fiscalYear', 'assessmentStatus', 'assessmentLevel'],
+    ['old', 'STN-เมือง-2', 2569, 'ประเมินแล้ว', 2],
+  ]);
+  const current = mergeClinicData(registry, assessments, [], 2570)[0];
+  assert.equal(current.fiscalYear, 2570);
+  assert.equal(current.assessmentLevel, null);
+  assert.equal(mergeClinicData(registry, assessments, [], 2569)[0].assessmentLevel, 2);
+});
+
+test('default fiscal year switches at midnight in Satun on October 1', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-01T00:00:00+07:00') });
+  const registry = parseClinicRegistryRows([['clinicId', 'district', 'name'], ['STN-เมือง-2', 'เมือง', 'คลินิกตัวอย่าง']]);
+  const periods = parseAssessmentPeriodRows([
+    ['fiscalYear', 'startDate', 'endDate'],
+    [2569, '2025-10-01', '2026-09-30'],
+    [2570, '2026-10-01', '2027-09-30'],
+  ]);
+  assert.equal(mergeClinicData(registry, [], periods)[0].fiscalYear, 2570);
+});

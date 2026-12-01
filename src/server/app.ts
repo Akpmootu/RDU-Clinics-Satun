@@ -13,6 +13,7 @@ import {
   ClinicMutationError,
   ClinicMutationInput,
   createClinic,
+  createFiscalYear,
   DEFAULT_SHEET_GID,
   DEFAULT_SPREADSHEET_ID,
   deleteClinic,
@@ -419,14 +420,19 @@ app.get('/api/google-sheet', async (req, res) => {
       : DEFAULT_SHEET_GID;
 
   try {
-    const data = await loadGoogleSheetData(spreadsheetId, gid);
-    res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
+    const year = req.query.fiscalYear;
+    if (year !== undefined && (typeof year !== 'string' || !/^\d{4}$/.test(year))) {
+      return res.status(400).json({ status: 'error', message: 'ปีงบประมาณไม่ถูกต้อง' });
+    }
+    const data = await loadGoogleSheetData(spreadsheetId, gid, year === undefined ? undefined : Number(year));
+    res.setHeader('Cache-Control', 'no-store');
     return res.json({
       status: 'success',
       timestamp: new Date().toISOString(),
       data,
     });
   } catch (error) {
+    if (error instanceof ClinicMutationError) return clinicMutationError(res, error);
     const message = error instanceof Error ? error.message : 'ไม่สามารถอ่าน Google Sheet ได้';
     console.error('Google Sheet sync failed', error);
     return res.status(502).json({
@@ -434,6 +440,17 @@ app.get('/api/google-sheet', async (req, res) => {
       code: 'GOOGLE_SHEET_SYNC_FAILED',
       message,
     });
+  }
+});
+
+app.post('/api/fiscal-years', async (req, res) => {
+  try {
+    const actor = await requireActiveAdmin(req, res);
+    if (!actor) return;
+    const period = await createFiscalYear(req.body?.fiscalYear, actor.emailOrId);
+    return res.status(201).json({ status: 'success', period });
+  } catch (error) {
+    return clinicMutationError(res, error);
   }
 });
 
