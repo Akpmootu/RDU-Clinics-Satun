@@ -1,5 +1,6 @@
 import { Clinic, AuditLog, DistrictSummary, ProvincialSummary, SettingsConfig } from '../types';
 import { INITIAL_CLINICS, INITIAL_AUDIT_LOGS, SATUN_DISTRICTS } from '../data/initialData';
+import type { AssessmentPatch } from '../domain/assessment';
 
 const SETTINGS_STORAGE_KEY = 'rdu_satun_settings_v1';
 const CLINICS_STORAGE_KEY = 'rdu_satun_clinics_v1';
@@ -247,81 +248,19 @@ export async function updateClinicApi(clinic: Clinic, expectedVersion = clinic.v
   return updated;
 }
 
-export async function deleteClinicApi(clinicId: string, expectedVersion?: string, fiscalYear?: number): Promise<void> {
-  await clinicMutationRequest(`/api/clinics/${encodeURIComponent(clinicId)}`, 'DELETE', { expectedVersion, fiscalYear });
+/** Saves one fiscal year's assessment only; clinic registry fields are left untouched on the server. */
+export async function saveAssessmentApi(clinicId: string, patch: AssessmentPatch, expectedVersion?: string): Promise<Clinic> {
+  const updated = await clinicMutationRequest(
+    `/api/clinics/${encodeURIComponent(clinicId)}`,
+    'PATCH',
+    { clinic: { ...patch, expectedVersion } },
+  );
+  if (!updated) throw new Error('ระบบไม่ส่งข้อมูลผลประเมินที่บันทึกกลับมา');
+  return updated;
 }
 
-export async function updateClinicStatusApi(
-  clinic: Clinic,
-  newStatus: 'ประเมินแล้ว' | 'รอประเมิน' | 'ยังไม่ประเมิน',
-  newLevel: number | null,
-  editedBy: string,
-  remarks: string,
-  _settings: SettingsConfig
-): Promise<{ updatedClinic: Clinic; newLog: AuditLog; telegramSent: boolean }> {
-  const nowStr = new Date().toLocaleString('th-TH', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-
-  const passCriteria = newLevel !== null ? (newLevel >= 2 ? 'ผ่าน' : 'ไม่ผ่าน') : 'รอการประเมิน';
-
-  const updatedClinic: Clinic = {
-    ...clinic,
-    assessmentStatus: newStatus,
-    assessmentLevel: newLevel,
-    passCriteria: passCriteria as 'ผ่าน' | 'ไม่ผ่าน' | 'รอการประเมิน',
-    updatedAt: nowStr,
-    updatedBy: editedBy || 'เจ้าหน้าที่ สสจ.สตูล',
-    remarks: remarks || 'อัปเดตผ่านระบบ Dashboard',
-  };
-
-  const newLog: AuditLog = {
-    id: `LOG-${Date.now().toString().slice(-6)}`,
-    timestamp: nowStr,
-    district: clinic.district,
-    clinicId: clinic.id,
-    clinicName: clinic.name,
-    previousStatus: `${clinic.assessmentStatus}${clinic.assessmentLevel ? ` (ระดับ ${clinic.assessmentLevel})` : ''}`,
-    newStatus: `${newStatus}${newLevel ? ` (ระดับ ${newLevel})` : ''}`,
-    previousLevel: clinic.assessmentLevel ? `ระดับ ${clinic.assessmentLevel}` : '-',
-    newLevel: newLevel ? `ระดับ ${newLevel}` : '-',
-    editedBy: editedBy || 'เจ้าหน้าที่ สสจ.สตูล',
-    remarks: remarks || 'อัปเดตข้อมูลการประเมิน RDU',
-    telegramSent: false,
-  };
-
-  let telegramSent = false;
-
-  // 1. Persist through the authenticated backend using the stable clinicId.
-  // This avoids fuzzy clinic-name matching and keeps Google credentials off the client.
-  const persistedClinic = await updateClinicApi(updatedClinic, clinic.version);
-  Object.assign(updatedClinic, persistedClinic);
-
-  // 2. Send Telegram from our server so the bot token is never exposed to the browser.
-  try {
-    await sendClinicUpdateTelegramNotification(updatedClinic, newLog);
-    telegramSent = true;
-  } catch (err) {
-    console.warn('Telegram server notification failed:', err);
-  }
-
-  newLog.telegramSent = telegramSent;
-
-  // 3. Save to Local Storage as fallback / instant cache
-  const currentClinics = loadLocalClinics();
-  const nextClinics = currentClinics.map((c) => (c.id === clinic.id ? updatedClinic : c));
-  saveLocalClinics(nextClinics);
-
-  const currentLogs = loadLocalLogs();
-  const nextLogs = [newLog, ...currentLogs];
-  saveLocalLogs(nextLogs);
-
-  return { updatedClinic, newLog, telegramSent };
+export async function deleteClinicApi(clinicId: string, expectedVersion?: string, fiscalYear?: number): Promise<void> {
+  await clinicMutationRequest(`/api/clinics/${encodeURIComponent(clinicId)}`, 'DELETE', { expectedVersion, fiscalYear });
 }
 
 export async function sendClinicUpdateTelegramNotification(

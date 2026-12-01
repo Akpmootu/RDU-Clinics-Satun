@@ -9,23 +9,28 @@ import { ProvincialKpiHeader } from './components/ProvincialKpiHeader';
 import { DistrictCardsGrid } from './components/DistrictCardsGrid';
 import { DataTableView } from './components/DataTableView';
 import { AuditLogView } from './components/AuditLogView';
-import { StatusUpdateModal } from './components/StatusUpdateModal';
+import { AssessmentModal } from './components/AssessmentModal';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminLoginPage } from './components/AdminLoginPage';
 import { UserManagementModal } from './components/UserManagementModal';
 import { ClinicDetailModal } from './components/ClinicDetailModal';
-import { GasScriptModal } from './components/GasScriptModal';
-import { SettingsModal } from './components/SettingsModal';
+import { FiscalYearManagerModal } from './components/FiscalYearManagerModal';
+import { YearContextBanner } from './components/YearContextBanner';
 import { ClinicEditorModal } from './components/ClinicEditorModal';
 import { DashboardSkeleton } from './components/DashboardSkeleton';
-import { FiscalYearToolbar } from './components/FiscalYearToolbar';
 import { Footer } from './components/Footer';
 
-import { Clinic, DistrictName, AuditLog, AssessmentStatus, SettingsConfig, AppUser } from './types';
-import { INITIAL_CLINICS, INITIAL_AUDIT_LOGS } from './data/initialData';
+import { Clinic, DistrictName, AuditLog, SettingsConfig, AppUser } from './types';
+import {
+  AssessmentPatch,
+  FiscalPeriod,
+  PreviousResult,
+  currentFiscalYearFromPeriods,
+  formatAssessmentResult,
+  recordedThisYear,
+} from './domain/assessment';
 import {
   loadSettings,
-  saveSettings,
   loadLocalClinics,
   saveLocalClinics,
   loadLocalLogs,
@@ -33,7 +38,8 @@ import {
   calculateSummaries,
   fetchFromGoogleSheet,
   fetchFromGas,
-  updateClinicStatusApi,
+  saveAssessmentApi,
+  sendClinicUpdateTelegramNotification,
   createClinicApi,
   createFiscalYearApi,
   updateClinicApi,
@@ -53,10 +59,12 @@ const ChartsView = lazy(() =>
 
 export default function App() {
   // --- Persistent & Local States ---
-  const [settings, setSettings] = useState<SettingsConfig>(loadSettings());
+  const [settings] = useState<SettingsConfig>(loadSettings());
   const [clinics, setClinics] = useState<Clinic[]>(loadLocalClinics());
   const [fiscalYear, setFiscalYear] = useState(() => clinics.find(c => c.fiscalYear)?.fiscalYear ?? 2569);
   const [fiscalYears, setFiscalYears] = useState<number[]>([]);
+  const [assessmentPeriods, setAssessmentPeriods] = useState<FiscalPeriod[]>([]);
+  const [previousYearClinics, setPreviousYearClinics] = useState<Clinic[]>([]);
   const selectedYear = useRef<number | undefined>(undefined);
   const syncSequence = useRef(0);
   const [logs, setLogs] = useState<AuditLog[]>(loadLocalLogs());
@@ -79,11 +87,9 @@ export default function App() {
   const [isAdminLoginModalOpen, setIsAdminLoginModalOpen] = useState<boolean>(false);
   const [isUserManagementModalOpen, setIsUserManagementModalOpen] = useState<boolean>(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
-  const [isUpdateModalOpen, setIsUpdateModalOpen] = useState<boolean>(false);
   const [clinicToView, setClinicToView] = useState<Clinic | null>(null);
-  const [clinicToEdit, setClinicToEdit] = useState<Clinic | null>(null);
-  const [isGasCodeModalOpen, setIsGasCodeModalOpen] = useState<boolean>(false);
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
+  const [isFiscalYearManagerOpen, setIsFiscalYearManagerOpen] = useState<boolean>(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [isClinicEditorOpen, setIsClinicEditorOpen] = useState<boolean>(false);
   const [clinicEditorMode, setClinicEditorMode] = useState<'create' | 'edit'>('create');
   const [clinicToManage, setClinicToManage] = useState<Clinic | null>(null);
@@ -135,9 +141,11 @@ export default function App() {
         if (year !== undefined && data.fiscalYear !== year) throw new Error('โหลดข้อมูลปีงบประมาณที่เลือกไม่สำเร็จ');
         setFiscalYear(data.fiscalYear ?? data.clinics[0]?.fiscalYear ?? 2569);
         setFiscalYears(data.fiscalYears ?? []);
+        if (Array.isArray(data.assessmentPeriods)) setAssessmentPeriods(data.assessmentPeriods);
         selectedYear.current = year;
         setClinics(data.clinics);
         saveLocalClinics(data.clinics);
+        setLastSyncedAt(new Date());
       }
       if (data && data.auditLogs) {
         setLogs(data.auditLogs);
@@ -235,6 +243,94 @@ export default function App() {
     return calculateSummaries(clinics);
   }, [clinics]);
 
+  const currentFiscalYear = useMemo(
+    () => currentFiscalYearFromPeriods(assessmentPeriods),
+    [assessmentPeriods],
+  );
+
+  // Last year's results give context in forms and on the public pages while a new round starts.
+  const previousYear = fiscalYear - 1;
+  const hasPreviousYear = fiscalYears.includes(previousYear);
+  useEffect(() => {
+    if (!settings.isLiveApiActive || !settings.spreadsheetId || !hasPreviousYear) {
+      setPreviousYearClinics([]);
+      return;
+    }
+    let cancelled = false;
+    fetchFromGoogleSheet(settings.spreadsheetId, previousYear)
+      .then((data) => { if (!cancelled) setPreviousYearClinics(Array.isArray(data?.clinics) ? data.clinics : []); })
+      .catch(() => { if (!cancelled) setPreviousYearClinics([]); });
+    return () => { cancelled = true; };
+  }, [settings.isLiveApiActive, settings.spreadsheetId, previousYear, hasPreviousYear]);
+
+  const previousResults = useMemo(() => {
+    const map: Record<string, PreviousResult> = {};
+    for (const item of previousYearClinics) {
+      map[item.id] = { fiscalYear: previousYear, assessmentStatus: item.assessmentStatus, assessmentLevel: item.assessmentLevel };
+    }
+    return map;
+  }, [previousYearClinics, previousYear]);
+
+  const previousSummary = useMemo(
+    () => (previousYearClinics.length ? calculateSummaries(previousYearClinics) : null),
+    [previousYearClinics],
+  );
+
+  // --- Assessment form ---
+  const [assessmentTarget, setAssessmentTarget] = useState<{ clinic: Clinic | null; lock: boolean } | null>(null);
+  const clinicsRef = useRef(clinics);
+  clinicsRef.current = clinics;
+  const listOrderRef = useRef<string[]>([]);
+  const navigationOrderRef = useRef<string[]>([]);
+
+  const handleListOrderChange = useCallback((ids: string[]) => {
+    listOrderRef.current = ids;
+  }, []);
+
+  const openAssessment = useCallback((clinic: Clinic | null, lock: boolean) => {
+    navigationOrderRef.current = listOrderRef.current.length ? [...listOrderRef.current] : clinicsRef.current.map((item) => item.id);
+    setAssessmentTarget({ clinic, lock });
+  }, []);
+
+  const getNextClinic = useCallback((clinicId: string): Clinic | null => {
+    const order = navigationOrderRef.current;
+    const byId = new Map(clinicsRef.current.map((item) => [item.id, item]));
+    const start = order.indexOf(clinicId);
+    const sequence = [...order.slice(start + 1), ...order.slice(0, Math.max(start, 0))];
+    for (const id of sequence) {
+      const candidate = byId.get(id);
+      if (candidate && id !== clinicId && !recordedThisYear(candidate)) return candidate;
+    }
+    return null;
+  }, []);
+
+  const handleSaveAssessment = async (clinic: Clinic, patch: AssessmentPatch): Promise<Clinic> => {
+    const saved = await saveAssessmentApi(clinic.id, patch, clinic.version);
+    setClinics((current) => {
+      const next = current.map((item) => (item.id === saved.id ? saved : item));
+      saveLocalClinics(next);
+      return next;
+    });
+    const log: AuditLog = {
+      id: `LOG-${Date.now().toString().slice(-6)}`,
+      timestamp: new Date().toLocaleString('th-TH'),
+      district: clinic.district,
+      clinicId: clinic.id,
+      clinicName: clinic.name,
+      previousStatus: formatAssessmentResult(clinic.assessmentStatus, clinic.assessmentLevel),
+      newStatus: formatAssessmentResult(saved.assessmentStatus, saved.assessmentLevel),
+      previousLevel: clinic.assessmentLevel ? `ระดับ ${clinic.assessmentLevel}` : '-',
+      newLevel: saved.assessmentLevel ? `ระดับ ${saved.assessmentLevel}` : '-',
+      editedBy: currentUser?.name || saved.updatedBy || '',
+      remarks: patch.remarks,
+      telegramSent: false,
+    };
+    setLogs((current) => [log, ...current]);
+    void sendClinicUpdateTelegramNotification(saved, log).catch((error) => console.warn('Telegram notification failed', error));
+    void Swal.fire({ toast: true, position: 'bottom', icon: 'success', title: `บันทึกผล ${saved.name} แล้ว`, showConfirmButton: false, timer: 2200 });
+    return saved;
+  };
+
   // --- Handlers ---
   const handleOpenClinicDetail = (clinic: Clinic) => {
     setClinicToView(clinic);
@@ -253,9 +349,10 @@ export default function App() {
 
   const handleSaveClinic = async (clinicDraft: Partial<Clinic>) => {
     try {
+      // Editing sends clinic details only; the assessment of the viewed year is left as it is.
       const savedClinic = clinicEditorMode === 'create'
         ? await createClinicApi(clinicDraft as Omit<Clinic, 'id' | 'no' | 'passCriteria'>)
-        : await updateClinicApi({ ...clinicToManage, ...clinicDraft } as Clinic);
+        : await updateClinicApi({ id: clinicToManage!.id, fiscalYear: clinicToManage!.fiscalYear, ...clinicDraft } as Clinic, clinicToManage!.version);
 
       setClinics((current) => {
         const next = clinicEditorMode === 'create'
@@ -265,64 +362,38 @@ export default function App() {
         return next;
       });
 
-      await Swal.fire({
+      void Swal.fire({
+        toast: true,
+        position: 'bottom',
         icon: 'success',
-        title: clinicEditorMode === 'create' ? 'เพิ่มคลินิกแล้ว' : 'อัปเดตข้อมูลแล้ว',
-        text: `${savedClinic.name} ถูกบันทึกลง Google Sheets เรียบร้อย`,
-        confirmButtonColor: '#059669',
-        timer: 1800,
+        title: clinicEditorMode === 'create' ? `เพิ่ม ${savedClinic.name} แล้ว` : `บันทึกข้อมูล ${savedClinic.name} แล้ว`,
+        showConfirmButton: false,
+        timer: 2200,
       });
-    } catch (error) {
-      await Swal.fire({
-        icon: 'error',
-        title: 'บันทึกข้อมูลไม่สำเร็จ',
-        text: error instanceof Error ? error.message : 'กรุณาลองใหม่อีกครั้ง',
-        confirmButtonColor: '#059669',
-      });
-      throw error;
+    } finally {
+      // Errors propagate to the form, which shows the message and keeps what was typed.
     }
   };
 
+  // Confirmation happens inside the clinic form.
   const handleDeleteClinic = async (clinic: Clinic) => {
     if (userRole !== 'admin') return;
-    const result = await Swal.fire({
-      icon: 'warning',
-      titleText: 'ยืนยันการนำคลินิกออกจากระบบ?',
-      text: `${clinic.name} จะถูกซ่อนจากระบบ แต่ประวัติการประเมินและ Audit Log จะยังถูกเก็บไว้`,
-      showCancelButton: true,
-      confirmButtonText: 'ลบข้อมูล',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#e11d48',
+    await deleteClinicApi(clinic.id, clinic.version, clinic.fiscalYear);
+    setClinics((current) => {
+      const next = current.filter((item) => item.id !== clinic.id);
+      saveLocalClinics(next);
+      return next;
     });
-    if (!result.isConfirmed) return;
-
-    try {
-      await deleteClinicApi(clinic.id, clinic.version, clinic.fiscalYear);
-      setClinics((current) => {
-        const next = current.filter((item) => item.id !== clinic.id);
-        saveLocalClinics(next);
-        return next;
-      });
-      await Swal.fire({ icon: 'success', title: 'ลบข้อมูลแล้ว', timer: 1400, showConfirmButton: false });
-    } catch (error) {
-      await Swal.fire({
-        icon: 'error',
-        title: 'ลบข้อมูลไม่สำเร็จ',
-        text: error instanceof Error ? error.message : 'กรุณาลองใหม่อีกครั้ง',
-        confirmButtonColor: '#059669',
-      });
-    }
+    void Swal.fire({ toast: true, position: 'bottom', icon: 'success', title: `ลบ ${clinic.name} แล้ว`, showConfirmButton: false, timer: 2200 });
   };
 
-  const handleOpenEditModal = (clinic: Clinic) => {
+  const handleRecordAssessment = (clinic: Clinic) => {
     if (userRole !== 'admin') {
-      // If user is not admin, show detail modal with admin login option
       setClinicToView(clinic);
       setIsDetailModalOpen(true);
       return;
     }
-    setClinicToEdit(clinic);
-    setIsUpdateModalOpen(true);
+    openAssessment(clinic, true);
   };
 
   const handleOpenNewUpdateModal = () => {
@@ -330,8 +401,7 @@ export default function App() {
       setIsAdminLoginModalOpen(true);
       return;
     }
-    setClinicToEdit(clinics[0] || null);
-    setIsUpdateModalOpen(true);
+    openAssessment(null, false);
   };
 
   const handleLogoutAdmin = async () => {
@@ -375,40 +445,28 @@ export default function App() {
     }
   };
 
-  const handleSaveClinicStatus = async (
-    clinic: Clinic,
-    newStatus: AssessmentStatus,
-    newLevel: number | null,
-    editedBy: string,
-    remarks: string
-  ) => {
-    const { updatedClinic, newLog, telegramSent } = await updateClinicStatusApi(
-      clinic,
-      newStatus,
-      newLevel,
-      editedBy,
-      remarks,
-      settings
-    );
-
-    // Update state locally
-    setClinics((prev) =>
-      prev.map((c) => (c.id === updatedClinic.id ? updatedClinic : c))
-    );
-    setLogs((prev) => [newLog, ...prev]);
-    return telegramSent;
+  const handleSelectYear = async (year: number) => {
+    try {
+      await refreshDataFromGas(year);
+    } catch (error) {
+      void Swal.fire({
+        icon: 'error',
+        title: `โหลดข้อมูลปีงบ ${year} ไม่สำเร็จ`,
+        text: error instanceof Error ? error.message : 'กรุณาลองใหม่อีกครั้ง',
+        confirmButtonColor: '#059669',
+      });
+    }
   };
 
-  const handleSaveSettings = (newSettings: SettingsConfig) => {
-    setSettings(newSettings);
-    saveSettings(newSettings);
-  };
-
-  const handleResetLocalData = () => {
-    setClinics(INITIAL_CLINICS);
-    saveLocalClinics(INITIAL_CLINICS);
-    setLogs(INITIAL_AUDIT_LOGS);
-    saveLocalLogs(INITIAL_AUDIT_LOGS);
+  const handleCreateFiscalYear = async (year: number) => {
+    await createFiscalYearApi(year);
+    setFiscalYears((current) => [...new Set([...current, year])].sort((a, b) => a - b));
+    try {
+      await refreshDataFromGas(selectedYear.current);
+    } catch {
+      // The year was created; the list refreshes on the next load.
+    }
+    void Swal.fire({ toast: true, position: 'bottom', icon: 'success', title: `เพิ่มปีงบ ${year} แล้ว`, showConfirmButton: false, timer: 2200 });
   };
 
   const handleOpenAuthPage = (mode: 'login' | 'register' = 'login') => {
@@ -444,6 +502,10 @@ export default function App() {
       ) : (
         <Header
           fiscalYear={fiscalYear}
+          fiscalYears={fiscalYears}
+          onSelectYear={handleSelectYear}
+          yearBusy={isLoading}
+          lastSyncedAt={lastSyncedAt}
           sidebarOpen={sidebarOpen}
           setSidebarOpen={setSidebarOpen}
           searchTerm={searchTerm}
@@ -479,15 +541,15 @@ export default function App() {
             passedCount={summary.passedClinics}
             userRole={userRole}
             currentUser={currentUser}
-            settings={settings}
             pendingUsersCount={pendingUsersCount}
             tvMode={tvMode}
             setTvMode={setTvMode}
             onOpenAdminLogin={handleOpenAuthPage}
             onLogoutAdmin={handleLogoutAdmin}
-            onOpenSettings={() => setIsSettingsModalOpen(true)}
-            onOpenGasCode={() => setIsGasCodeModalOpen(true)}
             onOpenUserManagement={handleOpenUserManagementModal}
+            onOpenAssessment={handleOpenNewUpdateModal}
+            onOpenFiscalYears={() => setIsFiscalYearManagerOpen(true)}
+            lastSyncedAt={lastSyncedAt}
           />
         )}
 
@@ -497,25 +559,15 @@ export default function App() {
           : 'w-full min-w-0 flex-1 space-y-4 overflow-hidden pb-24 sm:space-y-5 sm:pb-28 lg:space-y-6 lg:pb-8'
         }>
           
-          {['dashboard', 'clinics', 'cards', 'charts'].includes(activeTab) && settings.isLiveApiActive && fiscalYears.length > 0 && (
-            <FiscalYearToolbar year={fiscalYear} years={fiscalYears} busy={isLoading} canAdd={userRole === 'admin'}
-              onSelect={refreshDataFromGas}
-              onCreate={async year => {
-                await createFiscalYearApi(year);
-                setFiscalYears(current => [...new Set([...current, year])].sort((a, b) => a - b));
-                try { await refreshDataFromGas(year); }
-                catch { throw new Error('เพิ่มปีแล้ว แต่โหลดข้อมูลไม่สำเร็จ กรุณาเลือกปีอีกครั้ง'); }
-              }}
-            />
+          {activeTab !== 'landing' && fiscalYears.length > 0 && (
+            <YearContextBanner fiscalYear={fiscalYear} currentFiscalYear={currentFiscalYear} onBackToCurrent={() => void handleSelectYear(currentFiscalYear)} />
           )}
 
-          {/* Syncing Indicator Banner */}
+          {/* Loading indicator */}
           {isLoading && activeTab !== 'landing' && (
-            <div className="p-3 bg-emerald-600 text-white text-xs font-semibold rounded-2xl flex items-center justify-between shadow-md animate-pulse">
-              <div className="flex items-center gap-2">
-                <i className="fa-solid fa-sync animate-spin text-sm"></i>
-                <span>กำลังดึงข้อมูลเรียลไทม์จาก Google Sheets (Google Apps Script)...</span>
-              </div>
+            <div role="status" className="flex items-center gap-2 rounded-2xl bg-emerald-600 p-3 text-xs font-semibold text-white shadow-md">
+              <i className="fa-solid fa-rotate animate-spin text-sm" aria-hidden="true"></i>
+              <span>{`กำลังโหลดข้อมูลปีงบ ${fiscalYear}…`}</span>
             </div>
           )}
 
@@ -524,6 +576,8 @@ export default function App() {
             <LandingPage
               fiscalYear={fiscalYear}
               summary={summary}
+              previousSummary={previousSummary}
+              previousYear={previousYear}
               userRole={userRole}
               onNavigateToDashboard={() => navigateToTab('dashboard')}
               onOpenAdminLogin={() => navigateToTab('admin-login')}
@@ -540,6 +594,7 @@ export default function App() {
                 selectedDistrict={selectedDistrict}
                 setSelectedDistrict={setSelectedDistrict}
                 tvMode={tvMode}
+                canRecord={userRole === 'admin'}
                 onOpenUpdateModal={handleOpenNewUpdateModal}
                 onNavigateToClinics={(filter) => {
                   setSearchTerm('');
@@ -565,7 +620,10 @@ export default function App() {
                 onSelectClinicToEdit={handleOpenClinicDetail}
                 onOpenAddNewClinic={() => handleOpenClinicEditor()}
                 onEditClinic={handleOpenClinicEditor}
-                onDeleteClinic={handleDeleteClinic}
+                onRecordAssessment={handleRecordAssessment}
+                onOrderChange={handleListOrderChange}
+                fiscalYear={fiscalYear}
+                previousResults={previousResults}
                 userRole={userRole}
               />
             </div>
@@ -597,7 +655,10 @@ export default function App() {
                 onSelectClinicToEdit={handleOpenClinicDetail}
                 onOpenAddNewClinic={() => handleOpenClinicEditor()}
                 onEditClinic={handleOpenClinicEditor}
-                onDeleteClinic={handleDeleteClinic}
+                onRecordAssessment={handleRecordAssessment}
+                onOrderChange={handleListOrderChange}
+                fiscalYear={fiscalYear}
+                previousResults={previousResults}
                 userRole={userRole}
                 filterPreset={clinicFilterPreset}
               />
@@ -662,8 +723,7 @@ export default function App() {
         userRole={userRole}
         onOpenEditModal={(clinic) => {
           setIsDetailModalOpen(false);
-          setClinicToEdit(clinic);
-          setIsUpdateModalOpen(true);
+          openAssessment(clinic, true);
         }}
         onOpenAdminLogin={() => {
           setIsDetailModalOpen(false);
@@ -671,14 +731,19 @@ export default function App() {
         }}
       />
 
-      {/* Status Update Form Modal (Admin Key-In) */}
-      <StatusUpdateModal
-        isOpen={isUpdateModalOpen}
-        onClose={() => setIsUpdateModalOpen(false)}
-        clinic={clinicToEdit}
-        allClinics={clinics}
-        onSave={handleSaveClinicStatus}
-        settings={settings}
+      {/* Assessment form: one place to record a clinic's result for the selected fiscal year */}
+      <AssessmentModal
+        isOpen={assessmentTarget !== null}
+        onClose={() => setAssessmentTarget(null)}
+        clinics={clinics}
+        clinic={assessmentTarget?.clinic ?? null}
+        lockClinic={assessmentTarget?.lock ?? false}
+        fiscalYear={fiscalYear}
+        currentFiscalYear={currentFiscalYear}
+        recorderName={currentUser?.name || 'บัญชีที่เข้าสู่ระบบ'}
+        previousResults={previousResults}
+        onSave={handleSaveAssessment}
+        getNextClinic={getNextClinic}
       />
 
       <ClinicEditorModal
@@ -688,22 +753,15 @@ export default function App() {
         clinic={clinicToManage}
         onClose={() => setIsClinicEditorOpen(false)}
         onSave={handleSaveClinic}
+        onDelete={handleDeleteClinic}
       />
 
-      {/* Google Apps Script Code Viewer Modal */}
-      <GasScriptModal
-        isOpen={isGasCodeModalOpen}
-        onClose={() => setIsGasCodeModalOpen(false)}
-      />
-
-      {/* System Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-        settings={settings}
-        onSaveSettings={handleSaveSettings}
-        onRefreshDataFromGas={refreshDataFromGas}
-        onResetLocalData={handleResetLocalData}
+      <FiscalYearManagerModal
+        isOpen={isFiscalYearManagerOpen}
+        onClose={() => setIsFiscalYearManagerOpen(false)}
+        periods={assessmentPeriods}
+        currentFiscalYear={currentFiscalYear}
+        onCreate={handleCreateFiscalYear}
       />
 
     </div>

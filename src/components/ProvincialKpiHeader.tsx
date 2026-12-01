@@ -9,6 +9,8 @@ interface ProvincialKpiHeaderProps {
   selectedDistrict: DistrictName | 'ทั้งหมด';
   setSelectedDistrict: (district: DistrictName | 'ทั้งหมด') => void;
   tvMode: boolean;
+  /** Only signed-in admins see the record button. */
+  canRecord?: boolean;
   onOpenUpdateModal: () => void;
   onNavigateToClinics: (filter: 'all' | 'assessed' | 'passed' | 'pending') => void;
   onNavigateToAnalytics: () => void;
@@ -96,6 +98,7 @@ export const ProvincialKpiHeader: React.FC<ProvincialKpiHeaderProps> = ({
   selectedDistrict,
   setSelectedDistrict,
   tvMode,
+  canRecord = false,
   onOpenUpdateModal,
   onNavigateToClinics,
   onNavigateToAnalytics,
@@ -123,48 +126,32 @@ export const ProvincialKpiHeader: React.FC<ProvincialKpiHeaderProps> = ({
   return (
     <section className="space-y-4" aria-labelledby="provincial-dashboard-title">
       <div className={`premium-panel overflow-hidden ${tvMode ? 'ring-2 ring-emerald-500/80' : ''}`}>
-        <div className="relative overflow-hidden border-b border-slate-800 bg-slate-950 px-5 py-6 text-white sm:px-7 sm:py-7 lg:px-8">
+        <div className="relative overflow-hidden border-b border-slate-800 bg-slate-950 px-5 py-4 text-white sm:px-7 sm:py-5 lg:px-8">
           <div className="pointer-events-none absolute inset-0 opacity-60" aria-hidden="true">
-            <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full bg-emerald-500/25 blur-3xl"></div>
-            <div className="absolute -bottom-32 left-1/3 h-64 w-64 rounded-full bg-teal-400/10 blur-3xl"></div>
-            <div className="absolute inset-0 bg-[linear-gradient(120deg,transparent_0%,rgba(255,255,255,0.035)_45%,transparent_70%)]"></div>
+            <div className="absolute -right-16 -top-24 h-56 w-56 rounded-full bg-emerald-500/25 blur-3xl"></div>
           </div>
 
-          <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-3xl">
-              <div className="mb-4 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-slate-100 backdrop-blur-sm">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_0_4px_rgba(52,211,153,0.12)]"></span>
-                  ภาพรวมจังหวัดสตูล • ปีงบประมาณ {fiscalYear}
-                </span>
-                <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold ${
-                  isProvinceTargetAchieved
-                    ? 'bg-emerald-400 text-emerald-950'
-                    : 'bg-amber-300 text-amber-950'
-                }`}>
-                  <i className={`fa-solid ${isProvinceTargetAchieved ? 'fa-circle-check' : 'fa-clock'}`}></i>
-                  {isProvinceTargetAchieved ? 'บรรลุเป้าหมายจังหวัดแล้ว' : 'อยู่ระหว่างดำเนินการ'}
-                </span>
-              </div>
-
-              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-300">RDU Clinic Performance</p>
-              <h1 id="provincial-dashboard-title" className="font-display text-2xl font-bold leading-[1.35] tracking-tight text-white sm:text-3xl">
-                ระบบติดตามการประเมินการใช้ยาอย่างสมเหตุผล
+          <div className="relative flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h1 id="provincial-dashboard-title" className="font-display text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl">
+                ภาพรวมจังหวัดสตูล <span className="text-emerald-300">ปีงบ {fiscalYear}</span>
               </h1>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-300 sm:text-[15px]">
-                คลินิกเอกชน จังหวัดสตูล — ติดตามผลการประเมิน ความก้าวหน้ารายพื้นที่ และสถานะเป้าหมายในมุมมองเดียว
+              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                <i className={`fa-solid ${isProvinceTargetAchieved ? 'fa-circle-check text-emerald-300' : 'fa-clock text-amber-300'}`} aria-hidden="true"></i>
+                {isProvinceTargetAchieved ? 'บรรลุเป้าหมายจังหวัดแล้ว' : `ผ่านเกณฑ์ ${overallPassPercentage}% · เป้าหมาย ${overallTargetPercentage}%`}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenUpdateModal}
-              className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 text-sm font-bold text-emerald-950 shadow-[0_10px_28px_rgba(52,211,153,0.18)] transition hover:-translate-y-0.5 hover:bg-emerald-300 focus-visible:outline-white sm:w-auto"
-              aria-label="บันทึกหรืออัปเดตผลการประเมินคลินิก"
-            >
-              <i className="fa-solid fa-pen-to-square"></i>
-              <span>บันทึกผลการประเมิน</span>
-            </button>
+            {canRecord && (
+              <button
+                type="button"
+                onClick={onOpenUpdateModal}
+                className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 text-sm font-bold text-emerald-950 shadow-[0_10px_28px_rgba(52,211,153,0.18)] transition hover:bg-emerald-300 focus-visible:outline-white sm:w-auto"
+              >
+                <i className="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+                <span>บันทึกผลประเมิน</span>
+              </button>
+            )}
           </div>
         </div>
 

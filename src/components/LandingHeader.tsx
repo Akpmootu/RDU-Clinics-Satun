@@ -57,11 +57,11 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({
             <button
               type="button"
               onClick={() => onOpenAdminLogin('register')}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-emerald-50 px-3.5 text-sm font-semibold text-emerald-800 shadow-sm transition-colors hover:bg-emerald-100"
+              aria-label="ลงทะเบียนเจ้าหน้าที่"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-600 bg-emerald-50 px-3 text-sm font-semibold text-emerald-800 shadow-sm transition-colors hover:bg-emerald-100"
             >
               <i className="fa-solid fa-user-plus text-xs" aria-hidden="true" />
               <span className="hidden sm:inline">ลงทะเบียนเจ้าหน้าที่</span>
-              <span className="sm:hidden">ลงทะเบียน</span>
             </button>
           )}
 

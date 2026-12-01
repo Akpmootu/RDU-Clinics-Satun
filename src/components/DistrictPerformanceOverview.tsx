@@ -112,7 +112,7 @@ export const DistrictPerformanceOverview: React.FC<DistrictPerformanceOverviewPr
                 aria-label={`อัตราผ่านเกณฑ์ ${summary.passPercentage} เปอร์เซ็นต์`}
               >
                 <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-white shadow-inner">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">Pass rate</span>
+                  <span className="text-[10px] font-bold text-slate-400">ผ่านเกณฑ์</span>
                   <strong className={`font-display mt-1 text-3xl font-bold tracking-tight ${summary.isTargetAchieved ? 'text-emerald-700' : 'text-amber-700'}`}>
                     {summary.passPercentage}%
                   </strong>

@@ -3,6 +3,10 @@ import { SettingsConfig, AppUser } from '../types';
 
 interface HeaderProps {
   fiscalYear: number;
+  fiscalYears?: number[];
+  onSelectYear?: (year: number) => Promise<void> | void;
+  yearBusy?: boolean;
+  lastSyncedAt?: Date | null;
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   searchTerm: string;
@@ -18,8 +22,40 @@ interface HeaderProps {
   setActiveTab: (tab: string) => void;
 }
 
+function YearSelect({ fiscalYear, fiscalYears, onSelectYear, busy, className = 'inline-flex' }: {
+  fiscalYear: number;
+  fiscalYears: number[];
+  onSelectYear?: (year: number) => Promise<void> | void;
+  busy?: boolean;
+  className?: string;
+}) {
+  const years = fiscalYears.length ? fiscalYears : [fiscalYear];
+  return (
+    <label className={`relative h-10 shrink-0 items-center rounded-2xl border border-emerald-200 bg-emerald-50 pl-3 pr-1 text-xs font-bold text-emerald-800 focus-within:ring-2 focus-within:ring-emerald-500 lg:rounded-xl ${className}`}>
+      <span aria-hidden="true">ปีงบ</span>
+      <select
+        aria-label="ปีงบประมาณ"
+        value={fiscalYear}
+        disabled={busy || years.length < 2 || !onSelectYear}
+        onChange={(event) => { void onSelectYear?.(Number(event.target.value)); }}
+        className="h-full cursor-pointer appearance-none bg-transparent pl-1.5 pr-6 text-sm font-extrabold text-emerald-900 outline-none disabled:cursor-default"
+      >
+        {[...years].sort((a, b) => b - a).map((year) => <option key={year} value={year}>{year}</option>)}
+      </select>
+      <i className="fa-solid fa-chevron-down pointer-events-none absolute right-2.5 text-[9px] text-emerald-600" aria-hidden="true"></i>
+    </label>
+  );
+}
+
+const formatSyncTime = (date: Date) =>
+  date.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });
+
 export const Header: React.FC<HeaderProps> = ({
   fiscalYear,
+  fiscalYears = [],
+  onSelectYear,
+  yearBusy,
+  lastSyncedAt,
   sidebarOpen,
   setSidebarOpen,
   searchTerm,
@@ -103,9 +139,6 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="truncate text-[13px] font-extrabold leading-tight text-slate-900 min-[360px]:text-sm sm:text-base lg:whitespace-nowrap lg:text-lg">
                     RDU Clinics <span className="font-extrabold text-emerald-600">Satun</span>
                   </span>
-                  <span className="hidden shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 min-[390px]:inline-flex sm:text-[10px]">
-                    {fiscalYear}
-                  </span>
                 </span>
                 <span className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[9px] font-medium text-slate-500 min-[390px]:text-[10px] lg:text-xs">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"></span>
@@ -153,15 +186,11 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <div
-              className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 lg:flex"
-              title={settings.isLiveApiActive ? 'เชื่อมต่อ Google Sheets แล้ว' : 'กำลังใช้ข้อมูลสำรองในเครื่อง'}
-            >
-              <span className={`h-2 w-2 rounded-full ${settings.isLiveApiActive ? 'animate-pulse bg-emerald-500' : 'bg-amber-500'}`}></span>
-              <span className="text-[11px] font-semibold text-slate-700">
-                {settings.isLiveApiActive ? 'Sheets Live' : 'Local Data'}
-              </span>
-            </div>
+            <YearSelect fiscalYear={fiscalYear} fiscalYears={fiscalYears} onSelectYear={onSelectYear} busy={yearBusy} className="hidden lg:inline-flex" />
+            <span className="hidden items-center gap-1.5 text-[11px] font-semibold text-slate-500 xl:flex">
+              <span className={`h-1.5 w-1.5 rounded-full ${settings.isLiveApiActive ? 'bg-emerald-500' : 'bg-amber-500'}`} aria-hidden="true"></span>
+              {lastSyncedAt ? `ข้อมูลล่าสุด ${formatSyncTime(lastSyncedAt)}` : settings.isLiveApiActive ? 'กำลังโหลดข้อมูล' : 'ข้อมูลที่บันทึกในเครื่อง'}
+            </span>
 
             {userRole === 'admin' ? (
               <div ref={accountMenuRef} className="relative">
@@ -186,8 +215,8 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="block truncate text-xs font-bold text-slate-900">
                       {currentUser?.name || 'Admin'}
                     </span>
-                    <span className="block text-[9px] font-semibold uppercase tracking-wide text-emerald-700">
-                      {isSuperAdmin ? 'Super Admin' : 'Admin'}
+                    <span className="block text-[10px] font-semibold text-emerald-700">
+                      {isSuperAdmin ? 'ผู้ดูแลระบบสูงสุด' : 'ผู้ดูแลระบบ'}
                     </span>
                   </span>
                   <i className={`fa-solid fa-chevron-down hidden text-[9px] text-slate-400 transition md:block ${accountMenuOpen ? 'rotate-180' : ''}`}></i>
@@ -239,7 +268,7 @@ export const Header: React.FC<HeaderProps> = ({
                         </span>
                         <span>
                           <span className="block">เปิดเมนูผู้ดูแล</span>
-                          <span className="block text-[10px] font-normal text-slate-400">เครื่องมือและตั้งค่าระบบ</span>
+                          <span className="block text-[10px] font-normal text-slate-400">บันทึกผล ปีงบประมาณ และเครื่องมืออื่น</span>
                         </span>
                       </button>
                     </div>
@@ -311,17 +340,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               )}
             </div>
-            <div
-              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-2xl border px-3 text-[10px] font-bold ${
-                settings.isLiveApiActive
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                  : 'border-amber-200 bg-amber-50 text-amber-700'
-              }`}
-              title={settings.isLiveApiActive ? 'เชื่อมต่อ Google Sheets แล้ว' : 'กำลังใช้ข้อมูลสำรองในเครื่อง'}
-            >
-              <span className={`h-2 w-2 rounded-full ${settings.isLiveApiActive ? 'animate-pulse bg-emerald-500' : 'bg-amber-500'}`}></span>
-              <span className="hidden sm:inline">{settings.isLiveApiActive ? 'Sheets Live' : 'Local Data'}</span>
-            </div>
+            <YearSelect fiscalYear={fiscalYear} fiscalYears={fiscalYears} onSelectYear={onSelectYear} busy={yearBusy} />
           </div>
         </div>
       </div>
