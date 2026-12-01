@@ -347,9 +347,10 @@ export default function App() {
 
   const handleSaveClinic = async (clinicDraft: Partial<Clinic>) => {
     try {
+      // Editing sends clinic details only; the assessment of the viewed year is left as it is.
       const savedClinic = clinicEditorMode === 'create'
         ? await createClinicApi(clinicDraft as Omit<Clinic, 'id' | 'no' | 'passCriteria'>)
-        : await updateClinicApi({ ...clinicToManage, ...clinicDraft } as Clinic);
+        : await updateClinicApi({ id: clinicToManage!.id, fiscalYear: clinicToManage!.fiscalYear, ...clinicDraft } as Clinic, clinicToManage!.version);
 
       setClinics((current) => {
         const next = clinicEditorMode === 'create'
@@ -359,53 +360,29 @@ export default function App() {
         return next;
       });
 
-      await Swal.fire({
+      void Swal.fire({
+        toast: true,
+        position: 'bottom',
         icon: 'success',
-        title: clinicEditorMode === 'create' ? 'เพิ่มคลินิกแล้ว' : 'อัปเดตข้อมูลแล้ว',
-        text: `${savedClinic.name} ถูกบันทึกลง Google Sheets เรียบร้อย`,
-        confirmButtonColor: '#059669',
-        timer: 1800,
+        title: clinicEditorMode === 'create' ? `เพิ่ม ${savedClinic.name} แล้ว` : `บันทึกข้อมูล ${savedClinic.name} แล้ว`,
+        showConfirmButton: false,
+        timer: 2200,
       });
-    } catch (error) {
-      await Swal.fire({
-        icon: 'error',
-        title: 'บันทึกข้อมูลไม่สำเร็จ',
-        text: error instanceof Error ? error.message : 'กรุณาลองใหม่อีกครั้ง',
-        confirmButtonColor: '#059669',
-      });
-      throw error;
+    } finally {
+      // Errors propagate to the form, which shows the message and keeps what was typed.
     }
   };
 
+  // Confirmation happens inside the clinic form.
   const handleDeleteClinic = async (clinic: Clinic) => {
     if (userRole !== 'admin') return;
-    const result = await Swal.fire({
-      icon: 'warning',
-      titleText: 'ยืนยันการนำคลินิกออกจากระบบ?',
-      text: `${clinic.name} จะถูกซ่อนจากระบบ แต่ประวัติการประเมินและ Audit Log จะยังถูกเก็บไว้`,
-      showCancelButton: true,
-      confirmButtonText: 'ลบข้อมูล',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#e11d48',
+    await deleteClinicApi(clinic.id, clinic.version, clinic.fiscalYear);
+    setClinics((current) => {
+      const next = current.filter((item) => item.id !== clinic.id);
+      saveLocalClinics(next);
+      return next;
     });
-    if (!result.isConfirmed) return;
-
-    try {
-      await deleteClinicApi(clinic.id, clinic.version, clinic.fiscalYear);
-      setClinics((current) => {
-        const next = current.filter((item) => item.id !== clinic.id);
-        saveLocalClinics(next);
-        return next;
-      });
-      await Swal.fire({ icon: 'success', title: 'ลบข้อมูลแล้ว', timer: 1400, showConfirmButton: false });
-    } catch (error) {
-      await Swal.fire({
-        icon: 'error',
-        title: 'ลบข้อมูลไม่สำเร็จ',
-        text: error instanceof Error ? error.message : 'กรุณาลองใหม่อีกครั้ง',
-        confirmButtonColor: '#059669',
-      });
-    }
+    void Swal.fire({ toast: true, position: 'bottom', icon: 'success', title: `ลบ ${clinic.name} แล้ว`, showConfirmButton: false, timer: 2200 });
   };
 
   const handleRecordAssessment = (clinic: Clinic) => {
@@ -759,6 +736,7 @@ export default function App() {
         clinic={clinicToManage}
         onClose={() => setIsClinicEditorOpen(false)}
         onSave={handleSaveClinic}
+        onDelete={handleDeleteClinic}
       />
 
       {/* Google Apps Script Code Viewer Modal */}
