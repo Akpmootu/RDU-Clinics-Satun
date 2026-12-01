@@ -68,6 +68,8 @@ export interface GoogleSheetData {
   clinics: GoogleSheetClinic[];
   auditLogs: GoogleSheetAuditLog[];
   assessmentPeriods?: GoogleSheetAssessmentPeriod[];
+  fiscalYears?: number[];
+  fiscalYear?: number;
   source: 'google-sheets-api' | 'public-csv';
 }
 
@@ -342,19 +344,19 @@ export function parseAssessmentPeriodRows(rows: unknown[][]): GoogleSheetAssessm
 }
 
 function selectedFiscalYear(assessments: AssessmentRecord[], periods: GoogleSheetAssessmentPeriod[], now = new Date()): number | undefined {
-  const date = now.toISOString().slice(0, 10);
+  const date = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
   const active = periods.filter((period) => period.startDate && period.endDate && period.startDate <= date && date <= period.endDate).map((period) => period.fiscalYear);
   if (active.length) return Math.max(...active);
   const years = [...assessments.map((item) => item.fiscalYear), ...periods.map((item) => item.fiscalYear)];
   return years.length ? Math.max(...years) : undefined;
 }
 
-export function mergeClinicData(registry: RegistryRecord[], assessments: AssessmentRecord[], periods: GoogleSheetAssessmentPeriod[] = []): GoogleSheetClinic[] {
-  const preferredYear = selectedFiscalYear(assessments, periods);
+export function mergeClinicData(registry: RegistryRecord[], assessments: AssessmentRecord[], periods: GoogleSheetAssessmentPeriod[] = [], fiscalYear = selectedFiscalYear(assessments, periods)): GoogleSheetClinic[] {
+  const preferredYear = fiscalYear;
   return registry.map((record) => {
     const candidates = assessments.filter((item) => item.clinicId === record.clinicId);
-    const assessment = candidates.find((item) => item.fiscalYear === preferredYear) || candidates.sort((a, b) => b.fiscalYear - a.fiscalYear || b.updatedAt.localeCompare(a.updatedAt))[0];
-    const timestampVersion = assessment?.updatedAt || record.updatedAt;
+    const assessment = candidates.find((item) => item.fiscalYear === preferredYear);
+    const timestampVersion = [assessment?.updatedAt || '', record.updatedAt].sort().pop();
     const version = timestampVersion || `legacy_${createHash('sha256').update(JSON.stringify({
       clinicId: record.clinicId,
       district: record.district,
@@ -455,18 +457,26 @@ async function batchGet(spreadsheetId: string, token: string, sheetNames: string
   return sheetNames.map((_, index) => result.valueRanges?.[index]?.values || []);
 }
 
-async function loadViaGoogleSheetsApi(spreadsheetId: string): Promise<GoogleSheetData> {
+async function loadViaGoogleSheetsApi(spreadsheetId: string, requestedYear?: number): Promise<GoogleSheetData> {
   const token = await getServiceAccountAccessToken();
   try {
     const [registryRows, assessmentRows, periodRows, auditRows] = await batchGet(spreadsheetId, token, [CLINIC_REGISTRY_SHEET, ASSESSMENTS_SHEET, ASSESSMENT_PERIODS_SHEET, AUDIT_LOG_SHEET]);
     const registry = parseClinicRegistryRows(registryRows).filter((record) => !isSoftDeleted(record));
     if (registry.length || registryRows.length) {
       const assessmentPeriods = parseAssessmentPeriodRows(periodRows);
-      return { clinics: mergeClinicData(registry, parseAssessmentRows(assessmentRows), assessmentPeriods), auditLogs: parseAuditLogRows(auditRows), assessmentPeriods, source: 'google-sheets-api' };
+      const assessments = parseAssessmentRows(assessmentRows);
+      const fiscalYears = availableFiscalYears(assessments, assessmentPeriods);
+      const fiscalYear = requestedYear ?? selectedFiscalYear(assessments, assessmentPeriods) ?? 2569;
+      if (requestedYear !== undefined && !fiscalYears.includes(requestedYear)) {
+        throw new ClinicMutationError('UNKNOWN_FISCAL_YEAR', 'ไม่พบปีงบประมาณที่เลือก', 404);
+      }
+      return { clinics: mergeClinicData(registry, assessments, assessmentPeriods, fiscalYear), auditLogs: parseAuditLogRows(auditRows), assessmentPeriods, fiscalYears, fiscalYear, source: 'google-sheets-api' };
     }
   } catch (error) {
+    if (requestedYear !== undefined) throw error;
     console.warn('Confirmed clinic sheets unavailable; trying legacy district tabs', error);
   }
+  if (requestedYear !== undefined) throw new Error('อ่านข้อมูลแยกปีงบประมาณไม่ได้');
   const rows = await batchGet(spreadsheetId, token, [...DISTRICTS, AUDIT_LOG_SHEET]);
   const clinics = DISTRICTS.flatMap((district, index) => parseClinicRows(rows[index] || [], { district, idPrefix: district }));
   return { clinics: deduplicateClinics(clinics), auditLogs: parseAuditLogRows(rows[DISTRICTS.length] || []), source: 'google-sheets-api' };
@@ -501,9 +511,10 @@ async function loadViaPublicCsv(spreadsheetId: string, gid: string): Promise<Goo
   return { clinics, auditLogs, source: 'public-csv' };
 }
 
-export async function loadGoogleSheetData(spreadsheetId = DEFAULT_SPREADSHEET_ID, gid = DEFAULT_SHEET_GID): Promise<GoogleSheetData> {
+export async function loadGoogleSheetData(spreadsheetId = DEFAULT_SPREADSHEET_ID, gid = DEFAULT_SHEET_GID, requestedYear?: number): Promise<GoogleSheetData> {
   const validSpreadsheetId = validateSpreadsheetId(spreadsheetId);
   const validGid = /^\d+$/.test(gid) ? gid : DEFAULT_SHEET_GID;
+  if (requestedYear !== undefined) return loadViaGoogleSheetsApi(validSpreadsheetId, requestedYear);
   if (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY) {
     try { return await loadViaGoogleSheetsApi(validSpreadsheetId); } catch (error) { console.warn('Google Sheets API failed; trying public CSV fallback', error); }
   }
@@ -517,8 +528,8 @@ function clean(value: unknown, field: string, max: number, required = false): st
 }
 
 function validateClinicId(value: unknown): string {
-  const id = clean(value, 'clinicId', 100, true);
-  if (!/^[A-Za-z0-9_-]{3,100}$/.test(id)) throw new ClinicMutationError('INVALID_CLINIC_ID', 'clinicId ต้องประกอบด้วยตัวอักษร ตัวเลข _ หรือ -', 400);
+  const id = normalizeCell(value);
+  if (!/^[\p{L}\p{M}\p{N}_-]{3,100}$/u.test(id)) throw new ClinicMutationError('INVALID_CLINIC_ID', 'clinicId ต้องประกอบด้วยตัวอักษร ตัวเลข _ หรือ -', 400);
   return id;
 }
 
@@ -660,13 +671,14 @@ interface MutationContext {
   token: string;
   registryRows: unknown[][];
   assessmentRows: unknown[][];
+  periods: GoogleSheetAssessmentPeriod[];
   registrySheetId: number;
   assessmentSheetId: number;
   auditSheetId: number;
 }
 
 async function mutationContext(spreadsheetId: string, token: string): Promise<MutationContext> {
-  const [registryRows, assessmentRows] = await batchGet(spreadsheetId, token, [CLINIC_REGISTRY_SHEET, ASSESSMENTS_SHEET]);
+  const [registryRows, assessmentRows, periodRows] = await batchGet(spreadsheetId, token, [CLINIC_REGISTRY_SHEET, ASSESSMENTS_SHEET, ASSESSMENT_PERIODS_SHEET]);
   const hasHeaders = (rows: unknown[][], expected: readonly string[]) =>
     expected.every((header, index) => normalizeCell(rows[0]?.[index]) === header);
   if (!hasHeaders(registryRows, REGISTRY_HEADERS)) throw new Error(`ชีต ${CLINIC_REGISTRY_SHEET} ไม่ตรงกับ schema ที่กำหนด`);
@@ -677,7 +689,7 @@ async function mutationContext(spreadsheetId: string, token: string): Promise<Mu
   const assessmentSheetId = ids.get(ASSESSMENTS_SHEET);
   const auditSheetId = ids.get(AUDIT_LOG_SHEET);
   if (registrySheetId === undefined || assessmentSheetId === undefined || auditSheetId === undefined) throw new Error('ไม่พบชีตที่จำเป็นสำหรับจัดการข้อมูลคลินิก');
-  return { spreadsheetId, token, registryRows, assessmentRows, registrySheetId, assessmentSheetId, auditSheetId };
+  return { spreadsheetId, token, registryRows, assessmentRows, periods: parseAssessmentPeriodRows(periodRows), registrySheetId, assessmentSheetId, auditSheetId };
 }
 
 function findUniqueRegistry(records: RegistryRecord[], clinicId: string): RegistryRecord {
@@ -687,8 +699,17 @@ function findUniqueRegistry(records: RegistryRecord[], clinicId: string): Regist
   return matches[0];
 }
 
-function normalizedExisting(record: RegistryRecord, assessments: AssessmentRecord[]): GoogleSheetClinic {
-  return mergeClinicData([record], assessments)[0];
+function availableFiscalYears(assessments: AssessmentRecord[], periods: GoogleSheetAssessmentPeriod[]): number[] {
+  return [...new Set([...periods, ...assessments].map(row => row.fiscalYear))].sort((a, b) => a - b);
+}
+
+function mutationYear(input: ClinicMutationInput, assessments: AssessmentRecord[], periods: GoogleSheetAssessmentPeriod[]): number {
+  const fiscalYear = input.fiscalYear ?? selectedFiscalYear(assessments, periods) ?? 2569;
+  const years = availableFiscalYears(assessments, periods);
+  if (!(years.length ? years : [2569]).includes(fiscalYear)) {
+    throw new ClinicMutationError('UNKNOWN_FISCAL_YEAR', 'กรุณาเพิ่มปีงบประมาณก่อนบันทึกผล', 400);
+  }
+  return fiscalYear;
 }
 
 function assertExpectedVersion(input: ClinicMutationInput, currentVersion: string | undefined): void {
@@ -702,7 +723,8 @@ export async function createClinic(input: ClinicMutationInput, actor: string): P
   return withMutationLock('clinic:create', async (spreadsheetId, token, assertOwnership) => {
     const context = await mutationContext(spreadsheetId, token);
     const records = parseClinicRegistryRows(context.registryRows);
-    const candidate = sanitizeClinic({ ...input, no: input.no ?? Math.max(0, ...records.filter((record) => normalizeDistrict(input.district) === record.district).map((record) => record.no)) + 1 }, undefined, actor, true);
+    const fiscalYear = mutationYear(input, parseAssessmentRows(context.assessmentRows), context.periods);
+    const candidate = sanitizeClinic({ ...input, fiscalYear, no: input.no ?? Math.max(0, ...records.filter((record) => normalizeDistrict(input.district) === record.district).map((record) => record.no)) + 1 }, undefined, actor, true);
     if (records.some((record) => record.clinicId === candidate.id)) throw new ClinicMutationError('CLINIC_ID_EXISTS', 'clinicId นี้เคยถูกใช้งานแล้วและไม่สามารถนำกลับมาใช้ซ้ำได้', 409);
     await assertOwnership();
     await atomicBatchUpdate(spreadsheetId, token, [
@@ -721,11 +743,9 @@ export async function updateClinic(clinicId: string, input: ClinicMutationInput,
     const context = await mutationContext(spreadsheetId, token);
     const assessments = parseAssessmentRows(context.assessmentRows);
     const record = findUniqueRegistry(parseClinicRegistryRows(context.registryRows), id);
-    const before = normalizedExisting(record, assessments);
+    const fiscalYear = mutationYear(input, assessments, context.periods);
+    const before = mergeClinicData([record], assessments, context.periods, fiscalYear)[0];
     assertExpectedVersion(input, before.version);
-    if (input.fiscalYear !== undefined && Number(input.fiscalYear) !== before.fiscalYear) {
-      throw new ClinicMutationError('IMMUTABLE_FISCAL_YEAR', 'ไม่สามารถเปลี่ยนปีงบประมาณของผลประเมินเดิมได้', 400);
-    }
     const after = sanitizeClinic({ ...input, fiscalYear: before.fiscalYear }, before, actor, false);
     const sameYear = assessments.filter((item) => item.clinicId === id && item.fiscalYear === after.fiscalYear);
     if (sameYear.length > 1) throw new ClinicMutationError('DUPLICATE_ASSESSMENT', 'พบข้อมูลประเมินซ้ำสำหรับคลินิกและปีงบประมาณนี้', 409);
@@ -747,7 +767,7 @@ export async function deleteClinic(clinicId: string, actor: string, input: Clini
     const context = await mutationContext(spreadsheetId, token);
     const assessments = parseAssessmentRows(context.assessmentRows);
     const record = findUniqueRegistry(parseClinicRegistryRows(context.registryRows), id);
-    const before = normalizedExisting(record, assessments);
+    const before = mergeClinicData([record], assessments, context.periods, mutationYear(input, assessments, context.periods))[0];
     assertExpectedVersion(input, before.version);
     const deleted: GoogleSheetClinic = {
       ...before,
@@ -762,5 +782,31 @@ export async function deleteClinic(clinicId: string, actor: string, input: Clini
       appendCells(context.auditSheetId, auditRow(before, undefined, actor, 'DELETE')),
     ]);
     return before;
+  });
+}
+
+export async function createFiscalYear(value: unknown, actor: string): Promise<GoogleSheetAssessmentPeriod> {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 2400 || value > 3000) {
+    throw new ClinicMutationError('INVALID_FISCAL_YEAR', 'กรุณาระบุปี พ.ศ. ระหว่าง 2400 ถึง 3000', 400);
+  }
+  return withMutationLock('period:create', async (spreadsheetId, token, assertOwnership) => {
+    const [rows] = await batchGet(spreadsheetId, token, [ASSESSMENT_PERIODS_SHEET]);
+    const headers = ['fiscalYear', 'label', 'startDate', 'endDate', 'targetPercentage'] as const;
+    if (!headers.every((header, i) => normalizeCell(rows[0]?.[i]) === header)) {
+      throw new Error('หัวคอลัมน์ AssessmentPeriods ไม่ตรงกับรูปแบบที่ใช้บันทึก');
+    }
+    if (parseAssessmentPeriodRows(rows).some(period => period.fiscalYear === value)) {
+      throw new ClinicMutationError('FISCAL_YEAR_EXISTS', 'มีปีงบประมาณนี้แล้ว', 409);
+    }
+    const period = {
+      fiscalYear: value, label: `รอบประเมินปีงบประมาณ ${value}`,
+      startDate: `${value - 544}-10-01`, endDate: `${value - 543}-09-30`, targetPercentage: 25,
+    };
+    await assertOwnership();
+    await appendValues(spreadsheetId, token, ASSESSMENT_PERIODS_SHEET, 'A:E', [headers.map(key => period[key])]);
+    await appendValues(spreadsheetId, token, AUDIT_LOG_SHEET, 'A:J', [[
+      `audit_${randomUUID()}`, new Date().toISOString(), '', `ปีงบประมาณ ${value}`, '', 'เพิ่มปีงบประมาณ', '', '', actor, 'CREATE_FISCAL_YEAR',
+    ]]);
+    return period;
   });
 }

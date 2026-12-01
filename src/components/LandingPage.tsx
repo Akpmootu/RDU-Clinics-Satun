@@ -22,6 +22,7 @@ import {
 import { ProvincialSummary } from '../types';
 
 interface LandingPageProps {
+  fiscalYear: number;
   summary: ProvincialSummary;
   userRole: 'admin' | 'user';
   onNavigateToDashboard: () => void;
@@ -86,6 +87,7 @@ const MetricCard: React.FC<MetricCardProps> = ({
 const clampPercentage = (value: number) => Math.max(0, Math.min(100, value));
 
 export const LandingPage: React.FC<LandingPageProps> = ({
+  fiscalYear,
   summary,
   userRole,
   onNavigateToDashboard,
@@ -111,7 +113,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="max-w-3xl">
             <div className="inline-flex min-h-9 items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 sm:text-sm">
               <Sparkles className="size-4" aria-hidden="true" />
-              <span>RDU Clinics • จังหวัดสตูล 2569</span>
+              <span>RDU Clinics • จังหวัดสตูล {fiscalYear}</span>
             </div>
 
             <h1 className="mt-6 text-4xl font-bold leading-[1.16] tracking-tight text-slate-950 sm:text-5xl lg:text-[3.6rem]">

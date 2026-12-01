@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Swal from 'sweetalert2';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -18,6 +18,7 @@ import { GasScriptModal } from './components/GasScriptModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ClinicEditorModal } from './components/ClinicEditorModal';
 import { DashboardSkeleton } from './components/DashboardSkeleton';
+import { FiscalYearToolbar } from './components/FiscalYearToolbar';
 import { Footer } from './components/Footer';
 
 import { Clinic, DistrictName, AuditLog, AssessmentStatus, SettingsConfig, AppUser } from './types';
@@ -34,6 +35,7 @@ import {
   fetchFromGas,
   updateClinicStatusApi,
   createClinicApi,
+  createFiscalYearApi,
   updateClinicApi,
   deleteClinicApi,
 } from './services/api';
@@ -53,6 +55,10 @@ export default function App() {
   // --- Persistent & Local States ---
   const [settings, setSettings] = useState<SettingsConfig>(loadSettings());
   const [clinics, setClinics] = useState<Clinic[]>(loadLocalClinics());
+  const [fiscalYear, setFiscalYear] = useState(() => clinics.find(c => c.fiscalYear)?.fiscalYear ?? 2569);
+  const [fiscalYears, setFiscalYears] = useState<number[]>([]);
+  const selectedYear = useRef<number | undefined>(undefined);
+  const syncSequence = useRef(0);
   const [logs, setLogs] = useState<AuditLog[]>(loadLocalLogs());
 
   // --- Role & Authentication State ---
@@ -110,20 +116,26 @@ export default function App() {
 
 
   // --- Sync with the configured Google Sheet if active ---
-  const refreshDataFromGas = useCallback(async () => {
+  const refreshDataFromGas = useCallback(async (year = selectedYear.current) => {
     if (!settings.isLiveApiActive || !settings.spreadsheetId) return;
 
+    const sequence = ++syncSequence.current;
     setIsLoading(true);
     try {
       let data;
       try {
-        data = await fetchFromGoogleSheet(settings.spreadsheetId);
+        data = await fetchFromGoogleSheet(settings.spreadsheetId, year);
       } catch (sheetError) {
-        if (!settings.gasWebAppUrl) throw sheetError;
+        if (year !== undefined || !settings.gasWebAppUrl) throw sheetError;
         console.warn('Direct Google Sheet fetch failed, trying Google Apps Script:', sheetError);
         data = await fetchFromGas(settings.gasWebAppUrl);
       }
+      if (syncSequence.current !== sequence) return;
       if (data && data.clinics) {
+        if (year !== undefined && data.fiscalYear !== year) throw new Error('โหลดข้อมูลปีงบประมาณที่เลือกไม่สำเร็จ');
+        setFiscalYear(data.fiscalYear ?? data.clinics[0]?.fiscalYear ?? 2569);
+        setFiscalYears(data.fiscalYears ?? []);
+        selectedYear.current = year;
         setClinics(data.clinics);
         saveLocalClinics(data.clinics);
       }
@@ -132,14 +144,18 @@ export default function App() {
         saveLocalLogs(data.auditLogs);
       }
     } catch (err) {
+      if (year !== undefined) throw err;
       console.warn('Google Apps Script fetch error, using local cached data:', err);
     } finally {
-      setIsLoading(false);
+      if (sequence === syncSequence.current) setIsLoading(false);
     }
   }, [settings.isLiveApiActive, settings.spreadsheetId, settings.gasWebAppUrl]);
 
   useEffect(() => {
+    selectedYear.current = undefined;
+    setFiscalYears([]);
     void refreshDataFromGas();
+    return () => { ++syncSequence.current; };
   }, [refreshDataFromGas]);
 
   // Check backend session via /api/auth/me & handle OAuth callback redirect parameter
@@ -281,7 +297,7 @@ export default function App() {
     if (!result.isConfirmed) return;
 
     try {
-      await deleteClinicApi(clinic.id, clinic.version);
+      await deleteClinicApi(clinic.id, clinic.version, clinic.fiscalYear);
       setClinics((current) => {
         const next = current.filter((item) => item.id !== clinic.id);
         saveLocalClinics(next);
@@ -427,6 +443,7 @@ export default function App() {
         />
       ) : (
         <Header
+          fiscalYear={fiscalYear}
           sidebarOpen={sidebarOpen}
           setSidebarOpen={setSidebarOpen}
           searchTerm={searchTerm}
@@ -480,6 +497,18 @@ export default function App() {
           : 'w-full min-w-0 flex-1 space-y-4 overflow-hidden pb-24 sm:space-y-5 sm:pb-28 lg:space-y-6 lg:pb-8'
         }>
           
+          {['dashboard', 'clinics', 'cards', 'charts'].includes(activeTab) && settings.isLiveApiActive && fiscalYears.length > 0 && (
+            <FiscalYearToolbar year={fiscalYear} years={fiscalYears} busy={isLoading} canAdd={userRole === 'admin'}
+              onSelect={refreshDataFromGas}
+              onCreate={async year => {
+                await createFiscalYearApi(year);
+                setFiscalYears(current => [...new Set([...current, year])].sort((a, b) => a - b));
+                try { await refreshDataFromGas(year); }
+                catch { throw new Error('เพิ่มปีแล้ว แต่โหลดข้อมูลไม่สำเร็จ กรุณาเลือกปีอีกครั้ง'); }
+              }}
+            />
+          )}
+
           {/* Syncing Indicator Banner */}
           {isLoading && activeTab !== 'landing' && (
             <div className="p-3 bg-emerald-600 text-white text-xs font-semibold rounded-2xl flex items-center justify-between shadow-md animate-pulse">
@@ -493,6 +522,7 @@ export default function App() {
           {/* Tab 0: Official Landing Page */}
           {activeTab === 'landing' && (
             <LandingPage
+              fiscalYear={fiscalYear}
               summary={summary}
               userRole={userRole}
               onNavigateToDashboard={() => navigateToTab('dashboard')}
@@ -505,6 +535,7 @@ export default function App() {
             isLoading ? <DashboardSkeleton /> :
             <div className="space-y-4 animate-fadeIn sm:space-y-5 lg:space-y-6">
               <ProvincialKpiHeader
+                fiscalYear={fiscalYear}
                 summary={summary}
                 selectedDistrict={selectedDistrict}
                 setSelectedDistrict={setSelectedDistrict}
@@ -651,6 +682,7 @@ export default function App() {
       />
 
       <ClinicEditorModal
+        fiscalYear={fiscalYear}
         isOpen={isClinicEditorOpen}
         mode={clinicEditorMode}
         clinic={clinicToManage}

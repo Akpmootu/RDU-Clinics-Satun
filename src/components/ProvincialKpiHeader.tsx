@@ -4,6 +4,7 @@ import { SATUN_DISTRICTS } from '../data/initialData';
 import { ProgressScale } from './ProgressScale';
 
 interface ProvincialKpiHeaderProps {
+  fiscalYear: number;
   summary: ProvincialSummary;
   selectedDistrict: DistrictName | 'ทั้งหมด';
   setSelectedDistrict: (district: DistrictName | 'ทั้งหมด') => void;
@@ -90,6 +91,7 @@ const MetricCard: React.FC<MetricCardProps> = ({
 };
 
 export const ProvincialKpiHeader: React.FC<ProvincialKpiHeaderProps> = ({
+  fiscalYear,
   summary,
   selectedDistrict,
   setSelectedDistrict,
@@ -133,7 +135,7 @@ export const ProvincialKpiHeader: React.FC<ProvincialKpiHeaderProps> = ({
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-slate-100 backdrop-blur-sm">
                   <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_0_4px_rgba(52,211,153,0.12)]"></span>
-                  ภาพรวมจังหวัดสตูล • ปีงบประมาณ 2569
+                  ภาพรวมจังหวัดสตูล • ปีงบประมาณ {fiscalYear}
                 </span>
                 <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold ${
                   isProvinceTargetAchieved

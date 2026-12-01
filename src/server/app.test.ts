@@ -177,3 +177,93 @@ test('a deleted account is logged out even when its JWT is still valid', async (
   assert.equal(response.body.code, 'ACCOUNT_REMOVED');
   assert.match(String(response.headers['set-cookie']), /satun_admin_token=/);
 });
+
+test('fiscal year creation requires administrator access', async () => {
+  const result = await request('/api/fiscal-years', undefined, 'POST', { fiscalYear: 2572 });
+  assert.equal(result.status, 401);
+});
+
+test('admin adds a period, saves a Thai clinic as pending and retains the previous assessment', async (t) => {
+  const id = 'STN-เมือง-2';
+  const oldResult = ['assessment-69', 2569, id, 'ประเมินแล้ว', 2, 'ผ่าน', '2026-03-01', 'เดิม', '', ''];
+  const sheets: Record<string, (string | number)[][]> = {
+    ClinicRegistry: [
+      ['clinicId', 'district', 'no', 'name', 'type', 'licensee', 'address', 'phone', 'latitude', 'longitude', 'businessStatus', 'businessStatusNote', 'updatedAt', 'updatedBy'],
+      [id, 'เมือง', 2, 'คลินิกทดสอบ', 'คลินิกเวชกรรม', 'ผู้ทดสอบ', '', '', '', '', 'เปิดดำเนินการ', '', '', ''],
+    ],
+    Assessments: [
+      ['id', 'fiscalYear', 'clinicId', 'assessmentStatus', 'assessmentLevel', 'passCriteria', 'assessmentDate', 'remarks', 'updatedAt', 'updatedBy'],
+      [...oldResult],
+    ],
+    AssessmentPeriods: [
+      ['fiscalYear', 'label', 'startDate', 'endDate', 'targetPercentage'],
+      [2569, 'ปี 2569', '2025-10-01', '2026-09-30', 25],
+    ],
+    AuditLogs: [['id', 'timestamp', 'district', 'clinicName', 'previousStatus', 'newStatus', 'previousLevel', 'newLevel', 'editedBy', 'remarks']],
+  };
+  // Only the external Sheets transport is replaced. API authorization, parsing,
+  // locks, version checks and the row coordinates used for writes run normally.
+  const names = Object.keys(sheets);
+  const authFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'oauth2.googleapis.com' || decodeURIComponent(url.pathname).includes('SystemUsers')) {
+      return authFetch(input, init);
+    }
+    if (url.searchParams.has('fields')) {
+      return Response.json({ sheets: [...names, 'SystemUsers'].map((title, sheetId) => ({ properties: { title, sheetId } })) });
+    }
+    if (url.pathname.endsWith('/values:batchGet')) {
+      return Response.json({ valueRanges: url.searchParams.getAll('ranges').map((range) => ({
+        values: sheets[range.split('!')[0].replaceAll("'", '')],
+      })) });
+    }
+    const body = JSON.parse(String(init?.body || '{}'));
+    if (url.pathname.endsWith(':append')) {
+      const tab = decodeURIComponent(url.pathname.split('/values/')[1]).split('!')[0].replaceAll("'", '');
+      sheets[tab].push(...body.values);
+    } else if (url.pathname.endsWith(':batchUpdate')) {
+      for (const { appendCells, updateCells } of body.requests) {
+        const write = appendCells ?? updateCells;
+        const row = write.rows[0].values.map((cell: { userEnteredValue: object }) => Object.values(cell.userEnteredValue)[0]);
+        const tab = sheets[names[appendCells?.sheetId ?? updateCells.range.sheetId]];
+        if (appendCells) tab.push(row);
+        else tab[updateCells.range.startRowIndex] = row;
+      }
+    } else {
+      throw new Error(`Unexpected Sheets operation: ${url.pathname}`);
+    }
+    return Response.json({});
+  });
+  const cookie = 'satun_admin_token=' + signAdminToken({
+    id: owner.id, emailOrId: owner.emailOrId, displayName: owner.name,
+    provider: owner.provider, role: owner.role, status: owner.status,
+  });
+  const period = { fiscalYear: 2570 };
+  const missing = await request('/api/google-sheet?fiscalYear=2570');
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.code, 'UNKNOWN_FISCAL_YEAR');
+  const created = await request('/api/fiscal-years', cookie, 'POST', period);
+  assert.equal(created.status, 201);
+  assert.equal((await request('/api/fiscal-years', cookie, 'POST', period)).status, 409);
+  assert.equal(sheets.AssessmentPeriods.length, 3);
+  const yearAudit = sheets.AuditLogs.filter((row) => row[9] === 'CREATE_FISCAL_YEAR');
+  assert.equal(yearAudit.length, 1);
+  assert.deepEqual([yearAudit[0][3], yearAudit[0][5], yearAudit[0][8]], ['ปีงบประมาณ 2570', 'เพิ่มปีงบประมาณ', owner.emailOrId]);
+  const current = await request('/api/google-sheet?fiscalYear=2570');
+  const clinic = current.body.data.clinics[0];
+  assert.equal(clinic.fiscalYear, 2570);
+  assert.equal(clinic.assessmentLevel, null);
+  const path = '/api/clinics/' + encodeURIComponent(id);
+  const draft = { ...clinic, assessmentStatus: 'รอประเมิน', expectedVersion: clinic.version };
+  const saved = await request(path, cookie, 'PATCH', { clinic: draft });
+  assert.equal(saved.status, 200, saved.body.message);
+  assert.deepEqual(sheets.Assessments[1], oldResult);
+  assert.equal(sheets.Assessments.length, 3);
+  assert.deepEqual(sheets.Assessments[2].slice(1, 6), [2570, id, 'รอประเมิน', '', 'รอการประเมิน']);
+  assert.equal((await request(path, cookie, 'PATCH', { clinic: draft })).status, 409);
+  const history = await request('/api/google-sheet?fiscalYear=2569');
+  assert.equal(history.body.data.clinics[0].assessmentLevel, 2);
+  const reread = await request('/api/google-sheet?fiscalYear=2570');
+  assert.equal(reread.body.data.clinics[0].assessmentStatus, 'รอประเมิน');
+});
