@@ -285,6 +285,10 @@ export default function App() {
   const listOrderRef = useRef<string[]>([]);
   const navigationOrderRef = useRef<string[]>([]);
 
+  const handleListOrderChange = useCallback((ids: string[]) => {
+    listOrderRef.current = ids;
+  }, []);
+
   const openAssessment = useCallback((clinic: Clinic | null, lock: boolean) => {
     navigationOrderRef.current = listOrderRef.current.length ? [...listOrderRef.current] : clinicsRef.current.map((item) => item.id);
     setAssessmentTarget({ clinic, lock });
@@ -609,7 +613,10 @@ export default function App() {
                 onSelectClinicToEdit={handleOpenClinicDetail}
                 onOpenAddNewClinic={() => handleOpenClinicEditor()}
                 onEditClinic={handleOpenClinicEditor}
-                onDeleteClinic={handleDeleteClinic}
+                onRecordAssessment={handleRecordAssessment}
+                onOrderChange={handleListOrderChange}
+                fiscalYear={fiscalYear}
+                previousResults={previousResults}
                 userRole={userRole}
               />
             </div>
@@ -641,7 +648,10 @@ export default function App() {
                 onSelectClinicToEdit={handleOpenClinicDetail}
                 onOpenAddNewClinic={() => handleOpenClinicEditor()}
                 onEditClinic={handleOpenClinicEditor}
-                onDeleteClinic={handleDeleteClinic}
+                onRecordAssessment={handleRecordAssessment}
+                onOrderChange={handleListOrderChange}
+                fiscalYear={fiscalYear}
+                previousResults={previousResults}
                 userRole={userRole}
                 filterPreset={clinicFilterPreset}
               />
