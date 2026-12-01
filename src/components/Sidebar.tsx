@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { DistrictName, AppUser, SettingsConfig } from '../types';
+import { DistrictName, AppUser } from '../types';
 import { SATUN_DISTRICTS } from '../data/initialData';
 import { maskIdentifier } from '../services/userService';
 
@@ -14,15 +14,15 @@ interface SidebarProps {
   passedCount: number;
   userRole: 'admin' | 'user';
   currentUser: AppUser | null;
-  settings: SettingsConfig;
   pendingUsersCount: number;
   tvMode: boolean;
   setTvMode: (tv: boolean | ((prev: boolean) => boolean)) => void;
   onOpenAdminLogin: (mode?: 'login' | 'register') => void;
   onLogoutAdmin: () => void;
-  onOpenSettings: () => void;
-  onOpenGasCode: () => void;
   onOpenUserManagement: () => void;
+  onOpenAssessment: () => void;
+  onOpenFiscalYears: () => void;
+  lastSyncedAt?: Date | null;
 }
 
 interface NavigationItem {
@@ -86,15 +86,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   passedCount,
   userRole,
   currentUser,
-  settings,
   pendingUsersCount,
   tvMode,
   setTvMode,
   onOpenAdminLogin,
   onLogoutAdmin,
-  onOpenSettings,
-  onOpenGasCode,
   onOpenUserManagement,
+  onOpenAssessment,
+  onOpenFiscalYears,
+  lastSyncedAt,
 }) => {
   const [districtsExpanded, setDistrictsExpanded] = useState(false);
   const isSuperAdmin =
@@ -325,13 +325,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <h2 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-800">
                   งานผู้ดูแลระบบ
                 </h2>
-                <span className="flex items-center gap-1 text-[9px] font-semibold text-emerald-700">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"></span>
-                  พร้อมใช้งาน
-                </span>
               </div>
 
               <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => runAdminAction(onOpenAssessment)}
+                  className="flex w-full items-center gap-3 rounded-xl bg-emerald-600 px-3 py-3 text-left text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700"
+                >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
+                    <i className="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-extrabold">บันทึกผลประเมิน</span>
+                    <span className="block text-[10px] text-emerald-50">ค้นหาคลินิกแล้วบันทึกผลของปีที่เลือก</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runAdminAction(onOpenFiscalYears)}
+                  className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-slate-700 transition hover:bg-slate-50"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-emerald-700">
+                    <i className="fa-solid fa-calendar-plus text-xs" aria-hidden="true"></i>
+                  </span>
+                  <span className="flex-1">
+                    <span className="block text-xs font-bold">จัดการปีงบประมาณ</span>
+                    <span className="block text-[10px] text-slate-400">ดูรอบประเมินและเพิ่มปีใหม่</span>
+                  </span>
+                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-300" aria-hidden="true"></i>
+                </button>
+
                 {isSuperAdmin && (
                   <button
                     type="button"
@@ -376,44 +401,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => runAdminAction(onOpenGasCode)}
-                  className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-slate-700 transition hover:bg-slate-50"
-                >
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-emerald-700">
-                    <i className="fa-solid fa-code text-xs"></i>
-                  </span>
-                  <span className="flex-1">
-                    <span className="block text-xs font-bold">Google Apps Script</span>
-                    <span className="block text-[10px] text-slate-400">ดูและคัดลอก Code.gs</span>
-                  </span>
-                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-300"></i>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => runAdminAction(onOpenSettings)}
-                  className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-slate-700 transition hover:bg-slate-50"
-                >
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-                    <i className="fa-solid fa-gear text-xs"></i>
-                  </span>
-                  <span className="flex-1">
-                    <span className="block text-xs font-bold">ตั้งค่าระบบ</span>
-                    <span className="block text-[10px] text-slate-400">Google Sheets และ Telegram</span>
-                  </span>
-                  <i className="fa-solid fa-chevron-right text-[10px] text-slate-300"></i>
-                </button>
               </div>
 
-              <div className="mt-2 flex items-center justify-between rounded-xl bg-white/80 px-3 py-2 text-[10px]">
-                <span className="font-semibold text-slate-500">แหล่งข้อมูล</span>
-                <span className={`flex items-center gap-1.5 font-bold ${settings.isLiveApiActive ? 'text-emerald-700' : 'text-amber-700'}`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${settings.isLiveApiActive ? 'animate-pulse bg-emerald-500' : 'bg-amber-500'}`}></span>
-                  {settings.isLiveApiActive ? 'Google Sheets Live' : 'Local Storage'}
-                </span>
-              </div>
+              {lastSyncedAt && (
+                <p className="mt-2 px-1 text-[11px] font-semibold text-emerald-800">
+                  {`ข้อมูลล่าสุด ${lastSyncedAt.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' })}`}
+                </p>
+              )}
             </section>
           )}
         </div>

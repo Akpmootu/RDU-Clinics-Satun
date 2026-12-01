@@ -14,11 +14,10 @@ import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminLoginPage } from './components/AdminLoginPage';
 import { UserManagementModal } from './components/UserManagementModal';
 import { ClinicDetailModal } from './components/ClinicDetailModal';
-import { GasScriptModal } from './components/GasScriptModal';
-import { SettingsModal } from './components/SettingsModal';
+import { FiscalYearManagerModal } from './components/FiscalYearManagerModal';
+import { YearContextBanner } from './components/YearContextBanner';
 import { ClinicEditorModal } from './components/ClinicEditorModal';
 import { DashboardSkeleton } from './components/DashboardSkeleton';
-import { FiscalYearToolbar } from './components/FiscalYearToolbar';
 import { Footer } from './components/Footer';
 
 import { Clinic, DistrictName, AuditLog, SettingsConfig, AppUser } from './types';
@@ -30,10 +29,8 @@ import {
   formatAssessmentResult,
   recordedThisYear,
 } from './domain/assessment';
-import { INITIAL_CLINICS, INITIAL_AUDIT_LOGS } from './data/initialData';
 import {
   loadSettings,
-  saveSettings,
   loadLocalClinics,
   saveLocalClinics,
   loadLocalLogs,
@@ -62,7 +59,7 @@ const ChartsView = lazy(() =>
 
 export default function App() {
   // --- Persistent & Local States ---
-  const [settings, setSettings] = useState<SettingsConfig>(loadSettings());
+  const [settings] = useState<SettingsConfig>(loadSettings());
   const [clinics, setClinics] = useState<Clinic[]>(loadLocalClinics());
   const [fiscalYear, setFiscalYear] = useState(() => clinics.find(c => c.fiscalYear)?.fiscalYear ?? 2569);
   const [fiscalYears, setFiscalYears] = useState<number[]>([]);
@@ -91,8 +88,8 @@ export default function App() {
   const [isUserManagementModalOpen, setIsUserManagementModalOpen] = useState<boolean>(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
   const [clinicToView, setClinicToView] = useState<Clinic | null>(null);
-  const [isGasCodeModalOpen, setIsGasCodeModalOpen] = useState<boolean>(false);
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
+  const [isFiscalYearManagerOpen, setIsFiscalYearManagerOpen] = useState<boolean>(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [isClinicEditorOpen, setIsClinicEditorOpen] = useState<boolean>(false);
   const [clinicEditorMode, setClinicEditorMode] = useState<'create' | 'edit'>('create');
   const [clinicToManage, setClinicToManage] = useState<Clinic | null>(null);
@@ -148,6 +145,7 @@ export default function App() {
         selectedYear.current = year;
         setClinics(data.clinics);
         saveLocalClinics(data.clinics);
+        setLastSyncedAt(new Date());
       }
       if (data && data.auditLogs) {
         setLogs(data.auditLogs);
@@ -447,16 +445,28 @@ export default function App() {
     }
   };
 
-  const handleSaveSettings = (newSettings: SettingsConfig) => {
-    setSettings(newSettings);
-    saveSettings(newSettings);
+  const handleSelectYear = async (year: number) => {
+    try {
+      await refreshDataFromGas(year);
+    } catch (error) {
+      void Swal.fire({
+        icon: 'error',
+        title: `โหลดข้อมูลปีงบ ${year} ไม่สำเร็จ`,
+        text: error instanceof Error ? error.message : 'กรุณาลองใหม่อีกครั้ง',
+        confirmButtonColor: '#059669',
+      });
+    }
   };
 
-  const handleResetLocalData = () => {
-    setClinics(INITIAL_CLINICS);
-    saveLocalClinics(INITIAL_CLINICS);
-    setLogs(INITIAL_AUDIT_LOGS);
-    saveLocalLogs(INITIAL_AUDIT_LOGS);
+  const handleCreateFiscalYear = async (year: number) => {
+    await createFiscalYearApi(year);
+    setFiscalYears((current) => [...new Set([...current, year])].sort((a, b) => a - b));
+    try {
+      await refreshDataFromGas(selectedYear.current);
+    } catch {
+      // The year was created; the list refreshes on the next load.
+    }
+    void Swal.fire({ toast: true, position: 'bottom', icon: 'success', title: `เพิ่มปีงบ ${year} แล้ว`, showConfirmButton: false, timer: 2200 });
   };
 
   const handleOpenAuthPage = (mode: 'login' | 'register' = 'login') => {
@@ -492,6 +502,10 @@ export default function App() {
       ) : (
         <Header
           fiscalYear={fiscalYear}
+          fiscalYears={fiscalYears}
+          onSelectYear={handleSelectYear}
+          yearBusy={isLoading}
+          lastSyncedAt={lastSyncedAt}
           sidebarOpen={sidebarOpen}
           setSidebarOpen={setSidebarOpen}
           searchTerm={searchTerm}
@@ -527,15 +541,15 @@ export default function App() {
             passedCount={summary.passedClinics}
             userRole={userRole}
             currentUser={currentUser}
-            settings={settings}
             pendingUsersCount={pendingUsersCount}
             tvMode={tvMode}
             setTvMode={setTvMode}
             onOpenAdminLogin={handleOpenAuthPage}
             onLogoutAdmin={handleLogoutAdmin}
-            onOpenSettings={() => setIsSettingsModalOpen(true)}
-            onOpenGasCode={() => setIsGasCodeModalOpen(true)}
             onOpenUserManagement={handleOpenUserManagementModal}
+            onOpenAssessment={handleOpenNewUpdateModal}
+            onOpenFiscalYears={() => setIsFiscalYearManagerOpen(true)}
+            lastSyncedAt={lastSyncedAt}
           />
         )}
 
@@ -545,25 +559,15 @@ export default function App() {
           : 'w-full min-w-0 flex-1 space-y-4 overflow-hidden pb-24 sm:space-y-5 sm:pb-28 lg:space-y-6 lg:pb-8'
         }>
           
-          {['dashboard', 'clinics', 'cards', 'charts'].includes(activeTab) && settings.isLiveApiActive && fiscalYears.length > 0 && (
-            <FiscalYearToolbar year={fiscalYear} years={fiscalYears} busy={isLoading} canAdd={userRole === 'admin'}
-              onSelect={refreshDataFromGas}
-              onCreate={async year => {
-                await createFiscalYearApi(year);
-                setFiscalYears(current => [...new Set([...current, year])].sort((a, b) => a - b));
-                try { await refreshDataFromGas(year); }
-                catch { throw new Error('เพิ่มปีแล้ว แต่โหลดข้อมูลไม่สำเร็จ กรุณาเลือกปีอีกครั้ง'); }
-              }}
-            />
+          {activeTab !== 'landing' && fiscalYears.length > 0 && (
+            <YearContextBanner fiscalYear={fiscalYear} currentFiscalYear={currentFiscalYear} onBackToCurrent={() => void handleSelectYear(currentFiscalYear)} />
           )}
 
-          {/* Syncing Indicator Banner */}
+          {/* Loading indicator */}
           {isLoading && activeTab !== 'landing' && (
-            <div className="p-3 bg-emerald-600 text-white text-xs font-semibold rounded-2xl flex items-center justify-between shadow-md animate-pulse">
-              <div className="flex items-center gap-2">
-                <i className="fa-solid fa-sync animate-spin text-sm"></i>
-                <span>กำลังดึงข้อมูลเรียลไทม์จาก Google Sheets (Google Apps Script)...</span>
-              </div>
+            <div role="status" className="flex items-center gap-2 rounded-2xl bg-emerald-600 p-3 text-xs font-semibold text-white shadow-md">
+              <i className="fa-solid fa-rotate animate-spin text-sm" aria-hidden="true"></i>
+              <span>{`กำลังโหลดข้อมูลปีงบ ${fiscalYear}…`}</span>
             </div>
           )}
 
@@ -749,20 +753,12 @@ export default function App() {
         onDelete={handleDeleteClinic}
       />
 
-      {/* Google Apps Script Code Viewer Modal */}
-      <GasScriptModal
-        isOpen={isGasCodeModalOpen}
-        onClose={() => setIsGasCodeModalOpen(false)}
-      />
-
-      {/* System Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-        settings={settings}
-        onSaveSettings={handleSaveSettings}
-        onRefreshDataFromGas={refreshDataFromGas}
-        onResetLocalData={handleResetLocalData}
+      <FiscalYearManagerModal
+        isOpen={isFiscalYearManagerOpen}
+        onClose={() => setIsFiscalYearManagerOpen(false)}
+        periods={assessmentPeriods}
+        currentFiscalYear={currentFiscalYear}
+        onCreate={handleCreateFiscalYear}
       />
 
     </div>
