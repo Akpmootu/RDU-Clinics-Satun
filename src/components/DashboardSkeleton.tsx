@@ -25,6 +25,6 @@ export const DashboardSkeleton: React.FC<{ compact?: boolean }> = ({ compact = f
       <div className="rounded-[1.5rem] border border-slate-200 bg-white p-5 lg:col-span-8"><Pulse className="h-5 w-52" /><div className="mt-5 space-y-3">{Array.from({ length: compact ? 8 : 5 }).map((_, index) => <Pulse key={index} className="h-14 w-full" />)}</div></div>
       <div className="rounded-[1.5rem] border border-slate-200 bg-white p-5 lg:col-span-4"><Pulse className="h-5 w-36" /><Pulse className="mx-auto mt-8 h-44 w-44 rounded-full" /><Pulse className="mt-8 h-12 w-full" /></div>
     </div>
-    <span className="sr-only">กำลังซิงก์ข้อมูลล่าสุดจาก Google Sheets</span>
+    <span className="sr-only">กำลังโหลดข้อมูลล่าสุด</span>
   </section>
 );

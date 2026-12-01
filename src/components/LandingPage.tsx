@@ -24,6 +24,9 @@ import { ProvincialSummary } from '../types';
 interface LandingPageProps {
   fiscalYear: number;
   summary: ProvincialSummary;
+  /** Last fiscal year's results, shown while the current round has none yet. */
+  previousSummary?: ProvincialSummary | null;
+  previousYear?: number;
   userRole: 'admin' | 'user';
   onNavigateToDashboard: () => void;
   onOpenAdminLogin: () => void;
@@ -88,11 +91,16 @@ const clampPercentage = (value: number) => Math.max(0, Math.min(100, value));
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   fiscalYear,
-  summary,
+  summary: currentSummary,
+  previousSummary,
+  previousYear,
   userRole,
   onNavigateToDashboard,
   onOpenAdminLogin,
 }) => {
+  const showPrevious = currentSummary.assessedClinics === 0 && !!previousSummary && previousSummary.assessedClinics > 0;
+  const summary = showPrevious && previousSummary ? previousSummary : currentSummary;
+  const shownYear = showPrevious && previousYear ? previousYear : fiscalYear;
   const assessedPercentage = summary.totalTargetClinics > 0
     ? (summary.assessedClinics / summary.totalTargetClinics) * 100
     : 0;
@@ -173,9 +181,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="rounded-[2rem] border border-white/90 bg-white/95 p-5 shadow-2xl shadow-slate-900/10 sm:p-7">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">Provincial snapshot</p>
-                  <h2 className="mt-1 text-xl font-bold text-slate-950 sm:text-2xl">ภาพรวมจังหวัดวันนี้</h2>
-                  <p className="mt-1 text-xs text-slate-500">ผลการประเมินคลินิกเอกชนล่าสุดในระบบ</p>
+                  {showPrevious && (
+                    <p className="mb-3 inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">{`ปีงบ ${fiscalYear} เริ่มรอบประเมินแล้ว · ประเมินแล้ว ${currentSummary.assessedClinics}/${currentSummary.totalTargetClinics} แห่ง`}</p>
+                  )}
+                  <p className="text-xs font-semibold text-emerald-700">ภาพรวมจังหวัดสตูล</p>
+                  <h2 className="mt-1 text-xl font-bold text-slate-950 sm:text-2xl">{showPrevious ? `ผลล่าสุด ปีงบ ${shownYear}` : `ปีงบ ${fiscalYear}`}</h2>
+                  <p className="mt-1 text-xs text-slate-500">{showPrevious ? 'แสดงผลปีก่อนระหว่างรอผลรอบใหม่' : 'ผลการประเมินคลินิกเอกชนล่าสุดในระบบ'}</p>
                 </div>
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-white">
                   <BarChart3 className="size-5" aria-hidden="true" />
@@ -246,7 +257,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-sm font-semibold text-emerald-700">ข้อมูลสำคัญในมุมเดียว</p>
-              <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">สถานการณ์ RDU ภาพรวมจังหวัด</h2>
+              <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{`สถานการณ์ RDU ปีงบ ${shownYear}`}</h2>
             </div>
             <p className="max-w-md text-sm leading-6 text-slate-500">
               ตัวเลขคำนวณจากข้อมูลคลินิกในระบบ และเปลี่ยนตามผลการประเมินล่าสุด
@@ -395,21 +406,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             ].map(({ icon: Icon, title, description, tone }) => (
               <article
                 key={title}
-                className="group rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition-[transform,box-shadow,border-color] hover:-translate-y-1 hover:border-emerald-200 hover:shadow-xl hover:shadow-slate-900/5"
+                className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
               >
                 <span className={`flex size-12 items-center justify-center rounded-2xl ${tone}`}>
                   <Icon className="size-6" aria-hidden="true" />
                 </span>
                 <h3 className="mt-5 text-lg font-semibold text-slate-950">{title}</h3>
                 <p className="mt-2 text-sm leading-7 text-slate-600">{description}</p>
-                <button
-                  type="button"
-                  onClick={onNavigateToDashboard}
-                  className="mt-5 inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-emerald-700 transition-colors hover:text-emerald-900"
-                >
-                  สำรวจข้อมูล
-                  <ChevronRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                </button>
               </article>
             ))}
           </div>

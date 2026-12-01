@@ -576,6 +576,8 @@ export default function App() {
             <LandingPage
               fiscalYear={fiscalYear}
               summary={summary}
+              previousSummary={previousSummary}
+              previousYear={previousYear}
               userRole={userRole}
               onNavigateToDashboard={() => navigateToTab('dashboard')}
               onOpenAdminLogin={() => navigateToTab('admin-login')}
@@ -592,6 +594,7 @@ export default function App() {
                 selectedDistrict={selectedDistrict}
                 setSelectedDistrict={setSelectedDistrict}
                 tvMode={tvMode}
+                canRecord={userRole === 'admin'}
                 onOpenUpdateModal={handleOpenNewUpdateModal}
                 onNavigateToClinics={(filter) => {
                   setSearchTerm('');
