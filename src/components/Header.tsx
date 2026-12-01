@@ -22,7 +22,7 @@ interface HeaderProps {
   setActiveTab: (tab: string) => void;
 }
 
-function YearSelect({ fiscalYear, fiscalYears, onSelectYear, busy, className = '' }: {
+function YearSelect({ fiscalYear, fiscalYears, onSelectYear, busy, className = 'inline-flex' }: {
   fiscalYear: number;
   fiscalYears: number[];
   onSelectYear?: (year: number) => Promise<void> | void;
@@ -31,7 +31,7 @@ function YearSelect({ fiscalYear, fiscalYears, onSelectYear, busy, className = '
 }) {
   const years = fiscalYears.length ? fiscalYears : [fiscalYear];
   return (
-    <label className={`relative inline-flex h-10 shrink-0 items-center rounded-2xl border border-emerald-200 bg-emerald-50 pl-3 pr-1 text-xs font-bold text-emerald-800 focus-within:ring-2 focus-within:ring-emerald-500 lg:rounded-xl ${className}`}>
+    <label className={`relative h-10 shrink-0 items-center rounded-2xl border border-emerald-200 bg-emerald-50 pl-3 pr-1 text-xs font-bold text-emerald-800 focus-within:ring-2 focus-within:ring-emerald-500 lg:rounded-xl ${className}`}>
       <span aria-hidden="true">ปีงบ</span>
       <select
         aria-label="ปีงบประมาณ"

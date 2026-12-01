@@ -35,8 +35,15 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, active: boole
   useEffect(() => {
     if (!active) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    const first = ref.current?.querySelector<HTMLElement>('[data-autofocus]') || ref.current?.querySelector<HTMLElement>(FOCUSABLE);
-    first?.focus();
+    const focusFirst = () => {
+      const preferred = ref.current?.querySelector<HTMLElement>('[data-autofocus]:not([disabled])');
+      (preferred || ref.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
+    };
+    focusFirst();
+    // Fields may enable on the next render; retry once if focus is still outside.
+    const frame = requestAnimationFrame(() => {
+      if (!ref.current?.contains(document.activeElement) || document.activeElement?.getAttribute('aria-label') === 'ปิด') focusFirst();
+    });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         onEscapeRef.current();
@@ -59,6 +66,7 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, active: boole
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => {
+      cancelAnimationFrame(frame);
       document.removeEventListener('keydown', handleKeyDown);
       previouslyFocused?.focus?.();
     };

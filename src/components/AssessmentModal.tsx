@@ -66,9 +66,13 @@ export function AssessmentModal({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  useEffect(() => {
-    if (isOpen) { setSelectedId(clinic?.id ?? ''); setNotice(''); }
-  }, [isOpen, clinic?.id]);
+  // Pick the clinic in the same render that opens the form, so its fields are enabled for initial focus.
+  const [openedWith, setOpenedWith] = useState<string | null>(isOpen ? clinic?.id ?? '' : null);
+  const openKey = isOpen ? clinic?.id ?? '' : null;
+  if (openKey !== openedWith) {
+    setOpenedWith(openKey);
+    if (openKey !== null) { setSelectedId(openKey); setNotice(''); }
+  }
 
   const selected = useMemo(
     () => clinics.find((item) => item.id === selectedId) ?? (clinic?.id === selectedId ? clinic : null),
@@ -214,12 +218,13 @@ export function AssessmentModal({
               <p className="text-sm text-slate-500">เลือกคลินิกก่อนบันทึกผล</p>
             )}
 
-            <fieldset disabled={!selected || saving} className="space-y-2">
+            <fieldset disabled={!selected || saving} className={`space-y-2 ${selected ? '' : 'opacity-50'}`}>
               <legend className="text-xs font-bold text-slate-600">สถานะ</legend>
               <div className="grid grid-cols-3 gap-2">
                 {STATUS_OPTIONS.map((option) => (
                   <label key={option.value} className="relative">
-                    <input type="radio" name={`${id}-status`} value={option.value} checked={status === option.value} onChange={() => chooseStatus(option.value)} className="peer sr-only" />
+                    <input type="radio" name={`${id}-status`} value={option.value} checked={status === option.value} onChange={() => chooseStatus(option.value)} className="peer sr-only"
+                      data-autofocus={lockClinic && option.value === STATUS_OPTIONS[0].value ? '' : undefined} />
                     <span className={`t-choice flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border border-slate-200 bg-white px-2 py-2 text-center peer-focus-visible:ring-4 peer-focus-visible:ring-emerald-500/30 ${option.tone}`}>
                       <span className="text-sm font-bold">{option.value}</span>
                       <span className="text-[11px] opacity-75">{option.hint}</span>

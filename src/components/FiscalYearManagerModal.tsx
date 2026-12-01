@@ -97,8 +97,8 @@ export function FiscalYearManagerModal({ isOpen, onClose, periods, currentFiscal
           <form onSubmit={submit} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4" noValidate>
             <div className="flex flex-wrap items-end gap-3">
               <div>
-                <label htmlFor={`${id}-year`} className="text-xs font-bold text-slate-600">ปีงบประมาณใหม่</label>
-                <input id={`${id}-year`} type="number" inputMode="numeric" min={2560} max={2700} value={draft} disabled={saving}
+                <label htmlFor={`${id}-year`} className="block text-xs font-bold text-slate-600">ปีงบประมาณใหม่</label>
+                <input id={`${id}-year`} data-autofocus="" type="number" inputMode="numeric" min={2560} max={2700} value={draft} disabled={saving}
                   onChange={(event) => { setDraft(event.target.value); setError(''); }}
                   className="mt-1 h-11 w-28 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10" />
               </div>

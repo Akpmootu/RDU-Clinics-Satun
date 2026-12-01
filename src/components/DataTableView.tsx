@@ -213,20 +213,20 @@ export const DataTableView: React.FC<DataTableViewProps> = ({
             <h3 className="font-display text-base font-bold text-slate-900">รายชื่อคลินิกเอกชน จังหวัดสตูล</h3>
             <p className="text-xs text-slate-500">แสดง {totalItems} จาก {clinics.length} แห่ง</p>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <div className="flex gap-2 sm:items-center">
             {isAdmin && onOpenAddNewClinic && (
-              <button type="button" onClick={onOpenAddNewClinic} className="col-span-2 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50 sm:col-auto">
+              <button type="button" onClick={onOpenAddNewClinic} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50 sm:flex-none">
                 <i className="fa-solid fa-plus text-emerald-600" aria-hidden="true"></i>
                 <span>เพิ่มคลินิก</span>
               </button>
             )}
-            <button type="button" onClick={exportCSV} className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+            <button type="button" onClick={exportCSV} aria-label="ส่งออก CSV" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
               <i className="fa-solid fa-file-csv text-sm text-emerald-600" aria-hidden="true"></i>
-              <span>ส่งออก CSV</span>
+              <span className="hidden sm:inline">ส่งออก CSV</span>
             </button>
-            <button type="button" onClick={() => window.print()} className="no-print flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+            <button type="button" onClick={() => window.print()} aria-label="พิมพ์รายงาน" className="no-print flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
               <i className="fa-solid fa-print text-sm text-slate-600" aria-hidden="true"></i>
-              <span>พิมพ์รายงาน</span>
+              <span className="hidden sm:inline">พิมพ์รายงาน</span>
             </button>
           </div>
         </div>
@@ -258,7 +258,7 @@ export const DataTableView: React.FC<DataTableViewProps> = ({
           ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-2 gap-y-3 lg:grid-cols-4 lg:gap-3">
           <div>
             <label htmlFor="clinic-filter-district" className="mb-1 block text-xs font-semibold text-slate-600">อำเภอ</label>
             <select id="clinic-filter-district" value={selectedDistrict} onChange={(e) => { setSelectedDistrict(e.target.value as DistrictName | 'ทั้งหมด'); setCurrentPage(1); }} className={selectClass}>
@@ -339,9 +339,9 @@ export const DataTableView: React.FC<DataTableViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedClinics.map((clinic) => (
+                  {paginatedClinics.map((clinic, index) => (
                     <tr key={clinic.id} className="transition-colors duration-150 hover:bg-slate-50/80">
-                      <td className="px-3.5 py-3 text-center font-semibold text-slate-500">{clinic.no}</td>
+                      <td className="px-3.5 py-3 text-center font-semibold text-slate-500">{(currentPage - 1) * pageSize + index + 1}</td>
                       <td className="whitespace-nowrap px-3.5 py-3"><span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{clinic.district}</span></td>
                       <td className="px-3.5 py-3">
                         <button type="button" onClick={() => onSelectClinicToEdit(clinic)} className="text-left font-bold text-slate-900 hover:text-emerald-700">{clinic.name}</button>

@@ -186,7 +186,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   )}
                   <p className="text-xs font-semibold text-emerald-700">ภาพรวมจังหวัดสตูล</p>
                   <h2 className="mt-1 text-xl font-bold text-slate-950 sm:text-2xl">{showPrevious ? `ผลล่าสุด ปีงบ ${shownYear}` : `ปีงบ ${fiscalYear}`}</h2>
-                  <p className="mt-1 text-xs text-slate-500">{showPrevious ? 'แสดงผลปีก่อนระหว่างรอผลรอบใหม่' : 'ผลการประเมินคลินิกเอกชนล่าสุดในระบบ'}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {showPrevious
+                      ? 'แสดงผลปีก่อนระหว่างรอผลรอบใหม่'
+                      : previousSummary && previousYear
+                        ? `เทียบปีงบ ${previousYear}: ผ่านเกณฑ์ ${previousSummary.overallPassPercentage}%`
+                        : 'ผลการประเมินคลินิกเอกชนล่าสุดในระบบ'}
+                  </p>
                 </div>
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-white">
                   <BarChart3 className="size-5" aria-hidden="true" />

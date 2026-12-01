@@ -32,7 +32,7 @@ export const DistrictCardsGrid: React.FC<DistrictCardsGridProps> = ({
             <i className="fa-solid fa-map-location-dot"></i>
           </span>
           <div>
-            <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">District performance</p>
+            <p className="mb-1 text-xs font-bold text-emerald-700">รายอำเภอ</p>
             <h2 id="district-summary-title" className="font-display text-lg font-bold leading-snug text-slate-950 sm:text-xl">
               สถานะการประเมินรายอำเภอ
             </h2>
