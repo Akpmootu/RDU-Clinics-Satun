@@ -19,7 +19,7 @@ export default defineConfig(() => {
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     test: {
-      include: ['src/components/**/*.test.tsx'],
+      include: ['src/components/**/*.test.tsx', 'src/domain/**/*.test.ts', 'src/services/**/*.test.ts'],
       setupFiles: ['src/test/setup.ts'],
     },
   };

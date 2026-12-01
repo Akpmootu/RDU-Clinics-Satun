@@ -187,6 +187,81 @@ h3 {
   box-shadow: 0 0 15px rgba(245, 158, 11, 0.25);
 }
 
+/* Motion tokens (transitions.dev scale). */
+:root {
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --modal-open-dur: 250ms;
+  --modal-close-dur: 150ms;
+  --modal-scale: 0.96;
+  --modal-scale-close: 0.96;
+  --modal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Dialog backdrop + surface. Mobile: bottom sheet rising 16px; >=640px: centred modal (transitions.dev modal recipe). */
+.t-backdrop {
+  opacity: 0;
+  transition: opacity var(--modal-open-dur) var(--modal-ease);
+}
+.t-backdrop.is-open { opacity: 1; }
+.t-backdrop.is-closing {
+  opacity: 0;
+  transition-duration: var(--modal-close-dur);
+}
+
+.t-modal {
+  transform-origin: center;
+  transform: translateY(16px);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--modal-open-dur) var(--modal-ease),
+    opacity   var(--modal-open-dur) var(--modal-ease);
+  will-change: transform, opacity;
+}
+.t-modal.is-open {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+.t-modal.is-closing {
+  transform: translateY(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--modal-close-dur) var(--modal-ease),
+    opacity   var(--modal-close-dur) var(--modal-ease);
+}
+@media (min-width: 640px) {
+  .t-modal { transform: scale(var(--modal-scale)); }
+  .t-modal.is-closing { transform: scale(var(--modal-scale-close)); }
+}
+
+/* Segmented choices and level cards: quick state change. */
+.t-choice {
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    border-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out),
+    box-shadow var(--duration-quick) var(--ease-smooth-out);
+}
+
+@keyframes t-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.t-fade-in { animation: t-fade-in var(--duration-quick) var(--ease-smooth-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .t-modal,
+  .t-modal.is-closing {
+    transform: none !important;
+  }
+  .t-modal,
+  .t-backdrop { transition: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
